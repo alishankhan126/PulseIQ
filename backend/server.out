@@ -1,0 +1,8 @@
+
+  🔵 PulseIQ API Server
+  ─────────────────
+  Environment : development
+  Port        : 3001
+  Base URL    : http://localhost:3001/api
+  Health      : http://localhost:3001/api/health
+
