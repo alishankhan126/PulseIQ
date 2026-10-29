@@ -29,6 +29,7 @@ android/app/build/
 android/app/src/main/assets/
 android/captures/
 android/.cxx/
+android/app/.cxx/
 
 # Android Local properties (Contains local SDK paths - do not commit!)
 android/local.properties
