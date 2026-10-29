@@ -1,0 +1,100 @@
+# =========================
+# Node & Dependencies
+# =========================
+node_modules/
+npm-debug.log
+yarn-error.log
+yarn-debug.log
+.pnp
+.pnp.js
+
+# =========================
+# React Native & Metro
+# =========================
+# Metro Bundler cache
+.expo/
+.expo-shared/
+*.jks
+*.jsbundle
+*.bundle.map
+*.bundle
+.rncache
+
+# =========================
+# Android
+# =========================
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/
+android/captures/
+android/.cxx/
+
+# Android Local properties (Contains local SDK paths - do not commit!)
+android/local.properties
+
+# Android Keystores (SECURITY: Never commit your production keystores!)
+*.keystore
+*keystore.properties
+!android/app/debug.keystore
+
+# =========================
+# iOS / Xcode / CocoaPods
+# =========================
+ios/Pods/
+ios/build/
+ios/Index/
+ios/*.xcworkspace/xcuserdata/
+ios/*.xcodeproj/xcuserdata/
+ios/*.xcodeproj/project.xcworkspace/xcuserdata/
+ios/*.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings
+
+# iOS Crashlytics/Fabric
+ios/crashlytics-build.properties
+
+# =========================
+# Environment Variables & Secrets
+# =========================
+# SECURITY: Never commit your .env files containing API keys or secrets
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# =========================
+# macOS / OS Files
+# =========================
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+
+# =========================
+# Testing & Coverage
+# =========================
+coverage/
+.nyc_output/
+*.lcov
+
+# =========================
+# IDEs & Editors
+# =========================
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+*.swp
+*.swo
+*~
+
+# =========================
+# Ruby / Bundler
+# =========================
+/vendor/bundle/
+/vendor/ruby/
+*.gem
+.bundle/

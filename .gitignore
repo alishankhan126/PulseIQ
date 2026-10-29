@@ -1,0 +1,16 @@
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
+
+# Root-level logs
+*.log
+
+# Never commit real env files (nested .env.example files are fine)
+.env
+.env.local
+
+# Python bytecode that escapes nested ignores
+__pycache__/
+*.py[cod]
+PulseIQ-Client/android/app/.cxx/

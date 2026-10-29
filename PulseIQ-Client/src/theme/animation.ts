@@ -1,0 +1,20 @@
+import { Easing } from 'react-native-reanimated';
+
+export const PRESS_SCALE = 0.96;
+export const PRESS_IN_MS = 100;
+export const PRESS_OUT_MS = 150;
+export const EXPAND_MS = 220;
+export const FADE_IN_MS = 400;
+export const STAGGER_MS = 60;
+export const BAR_FILL_MS = 600;
+export const LIVE_PULSE_MS = 1200;
+export const AI_PROCESSING_STEP_MS = 900;
+export const AI_STEP_ENTER_MS = 350;
+export const AI_STEP_STAGGER_MS = 80;
+export const AI_STEP_ACTIVE_MS = 900;
+export const AI_STEP_TRANSITION_MS = 280;
+export const AI_PROGRESS_MS = 400;
+export const AI_SUCCESS_HOLD_MS = 700;
+export const AI_EXIT_MS = 400;
+export const AI_ORBIT_MS = 3000;
+export const EASE_OUT = Easing.out(Easing.cubic);

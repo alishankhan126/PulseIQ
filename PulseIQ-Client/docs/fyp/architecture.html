@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PulseIQ — Software Architecture & Design</title>
+<style>
+  :root {
+    --bg: #0b1020; --panel: #121a33; --panel2: #0f1529; --text: #e6ecff;
+    --muted: #9fb0d9; --accent: #6366f1; --accent2: #22c55e; --border: #243055;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: "Segoe UI", system-ui, sans-serif;
+    background: linear-gradient(180deg, #0b1020 0%, #0d1328 100%);
+    color: var(--text); line-height: 1.55;
+  }
+  header {
+    padding: 42px 8vw 28px; border-bottom: 1px solid var(--border);
+    background: radial-gradient(800px 300px at 15% -10%, rgba(99,102,241,.25), transparent);
+  }
+  header h1 { margin: 0 0 6px; font-size: 2rem; }
+  header p { margin: 0; color: var(--muted); max-width: 70ch; }
+  nav {
+    position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 4px;
+    padding: 10px 8vw; background: rgba(11,16,32,.92); border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(6px);
+  }
+  nav a {
+    color: var(--muted); text-decoration: none; font-size: .82rem;
+    padding: 4px 10px; border-radius: 999px;
+  }
+  nav a:hover { color: var(--text); background: rgba(99,102,241,.2); }
+  main { padding: 28px 8vw 80px; max-width: 1100px; margin: 0 auto; }
+  section { margin: 40px 0; }
+  h2 {
+    font-size: 1.35rem; margin: 0 0 12px; padding-left: 12px;
+    border-left: 4px solid var(--accent);
+  }
+  h3 { font-size: 1.05rem; color: var(--accent2); margin: 22px 0 8px; }
+  p, li { color: var(--text); }
+  .muted, li.muted { color: var(--muted); }
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 14px; padding: 18px 20px; margin: 14px 0;
+  }
+  .diagram {
+    background: #ffffff; border-radius: 14px; padding: 18px;
+    margin: 16px 0; overflow-x: auto; text-align: center;
+    border: 1px solid var(--border);
+  }
+  .diagram .mermaid { display: inline-block; text-align: left; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: .92rem; }
+  th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--panel2); color: var(--muted); font-weight: 600; }
+  code {
+    background: var(--panel2); border: 1px solid var(--border);
+    padding: 1px 6px; border-radius: 6px; font-size: .88em;
+  }
+  pre {
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px 16px; overflow-x: auto; font-size: .85rem; color: var(--text);
+  }
+  pre code { background: none; border: none; padding: 0; }
+  .pill {
+    display: inline-block; font-size: .75rem; padding: 2px 10px; border-radius: 999px;
+    background: rgba(99,102,241,.22); color: #c7cbff; margin-right: 6px;
+  }
+  footer { padding: 24px 8vw 60px; color: var(--muted); font-size: .85rem; border-top: 1px solid var(--border); }
+  @media print {
+    nav { display: none; }
+    body { background: #fff; color: #111; }
+    .card, .diagram, th { border-color: #ccc; }
+    p, li, td, th { color: #111; }
+    header { background: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>PulseIQ — Software Architecture &amp; Design</h1>
+  <p>Full engineering architecture of the PulseIQ final-year project: React Native client,
+     local Express + SQLite backend, layered MVVM-flavored design. Every diagram below renders
+     live — screenshot them for slides or print this page to PDF.</p>
+</header>
+
+<nav>
+  <a href="#overview">1. System</a>
+  <a href="#patterns">2. Patterns</a>
+  <a href="#layers">3. Layers</a>
+  <a href="#structure">4. Structure</a>
+  <a href="#nav">5. Navigation</a>
+  <a href="#state">6. State</a>
+  <a href="#flows">7. Data Flows</a>
+  <a href="#backend">8. Backend</a>
+  <a href="#erd">9. Data Model</a>
+  <a href="#security">10. Security</a>
+  <a href="#crosscut">11. Cross-cutting</a>
+  <a href="#adr">12. Decisions</a>
+  <a href="#stack">13. Stack</a>
+</nav>
+
+<main>
+
+<section id="overview">
+  <h2>1. System Overview</h2>
+  <p>Client–server system running entirely on one machine: a React Native app talks HTTP to a
+     local Express API backed by a SQLite file. No cloud hosting (design decision, 2026-10-15).</p>
+  <div class="diagram">
+    <pre class="mermaid">
+flowchart LR
+  subgraph machine[Your Computer]
+    subgraph client[PulseIQ-Client — React Native]
+      UI[UI Screens + Components]
+      ST[Zustand Stores]
+      SV[Service Layer]
+      AC[ApiClient]
+    end
+    subgraph server[backend/ — Express + sql.js]
+      RT[Routes]
+      MW[JWT Middleware]
+      DB[(data/pulseiq.db)]
+    end
+  end
+  UI --> ST --> SV --> AC
+  AC -- "HTTP :3001/api" --> RT
+  RT --> MW
+  RT --> DB
+    </pre>
+  </div>
+  <table>
+    <tr><th>Context</th><th>API base URL</th></tr>
+    <tr><td>iOS simulator</td><td><code>http://localhost:3001/api</code> (<code>yarn set-backend-host --host localhost</code>)</td></tr>
+    <tr><td>Android emulator</td><td><code>http://10.0.2.2:3001/api</code> (<code>yarn set-backend-host --host 10.0.2.2</code>)</td></tr>
+    <tr><td>Physical device</td><td><code>http://&lt;PC-LAN-IP&gt;:3001/api</code> (<code>yarn set-backend-host</code> detects it)</td></tr>
+  </table>
+</section>
+
+<section id="patterns">
+  <h2>2. Architectural Style &amp; Patterns</h2>
+  <div class="card">
+    <p><span class="pill">Client</span> Feature-sliced + layered (MVVM-flavored) &nbsp;·&nbsp;
+       <span class="pill">Server</span> Layered: routes → middleware → db</p>
+  </div>
+  <table>
+    <tr><th>Pattern</th><th>Where</th><th>Purpose</th></tr>
+    <tr><td>Façade</td><td><code>services/api.ts</code></td><td>Single typed HTTP entry: auth header, timeout, 401 refresh-retry</td></tr>
+    <tr><td>Service/Repository</td><td><code>services/data.ts</code></td><td>UI never calls fetch; mock→live swap without touching screens</td></tr>
+    <tr><td>Observer</td><td>Zustand stores</td><td>Reactive global state, no provider boilerplate</td></tr>
+    <tr><td>Strategy</td><td><code>MainNavigator</code></td><td>iOS native tabs vs Android JS tabs</td></tr>
+    <tr><td>Guard</td><td><code>AuthGate</code></td><td>Auth-only screens show sign-in prompt to guests</td></tr>
+    <tr><td>Cache-first</td><td>stores + <code>cache.ts</code></td><td>API → cache → stale-on-error fallback</td></tr>
+  </table>
+</section>
+
+<section id="layers">
+  <h2>3. Client Layer Architecture (MVVM)</h2>
+  <div class="diagram">
+    <pre class="mermaid">
+flowchart TB
+  subgraph view[View Layer]
+    S[Screens]
+    C[Shared Components]
+  end
+  subgraph state[State / ViewModel Layer]
+    Z[Zustand Stores]
+    H[Hooks + Reanimated]
+    G[AuthGate]
+  end
+  subgraph model[Model Layer]
+    T[Domain Types]
+    SVC[Service Façades]
+  end
+  subgraph infra[Infrastructure]
+    AC[ApiClient]
+    AS[(AsyncStorage Cache)]
+    ES[(EncryptedStorage)]
+    HTTP[(Local API)]
+  end
+  S --> Z
+  S --> C
+  S --> H
+  G --> Z
+  Z --> SVC
+  SVC --> AC
+  AC --> HTTP
+  SVC --> AS
+  Z --> ES
+    </pre>
+  </div>
+  <p class="muted">Dependency rule: features → shared, never reverse. Cross-feature jumps go
+     through navigation params only.</p>
+</section>
+
+<section id="structure">
+  <h2>4. Feature-Sliced Package Structure</h2>
+  <pre><code>src/
+├── app/            # Composition root (App.tsx, HydrationProvider)
+├── components/     # Shared UI (Button, Card, Skeleton, EmptyState…)
+├── config/         # constants.ts, env.ts (local backend wiring)
+├── features/       # Vertical slices: auth · dashboard · events · sentiment · market · profile · onboarding
+├── hooks/          # useKeyboard, useDynamicText, useAppColorScheme…
+├── i18n/           # t() engine + en.ts
+├── navigation/     # Root / Main / Auth navigators, 4 stacks, deep linking
+├── services/       # api.ts · data.ts · cache.ts · notifications · sentRy · codePush
+├── store/          # useGlobalStore
+├── theme/          # colors · spacing · typography · gradients · animation
+├── types/          # All domain interfaces
+└── utils/          # storage · secureStorage · share · haptics · recentViews</code></pre>
+  <p class="muted">Each feature owns its screens, components, store, constants — nothing leaks
+     out except via its screens and stores.</p>
+</section>
+
+<section id="nav">
+  <h2>5. Navigation Architecture</h2>
+  <div class="diagram">
+    <pre class="mermaid">
+flowchart TB
+  subgraph root[RootNavigator]
+    Onboarding[OnboardingScreen]
+    Main[MainNavigator]
+    AuthModal[Auth Modal]
+  end
+  subgraph tabs[4 Tabs — iOS native / Android JS]
+    subgraph ds[DashboardStack]
+      Dash[Dashboard]
+      ED1[EventDetail]
+    end
+    subgraph es[EventsStack]
+      EV[Events]
+      ED2[EventDetail]
+    end
+    subgraph ss[SentimentStack]
+      SE[Sentiment]
+      SD[SentimentDetail]
+    end
+    subgraph ps[ProfileStack]
+      PR[Profile]
+      SET[Settings]
+      EP[EditProfile]
+      AP[AlertPreferences]
+    end
+  end
+  subgraph auths[Auth Stack]
+    LI[Login]
+    SU[Signup]
+    FP[ForgotPassword]
+  end
+  Onboarding --> Main --> tabs
+  Dash --> ED1
+  EV --> ED2
+  SE --> SD
+  PR --> SET & EP & AP
+  PR --> AuthModal --> auths
+  ED1 -.->|cross-tab| SD
+  ED2 -.->|cross-tab| SD
+    </pre>
+  </div>
+  <p class="muted">Deep linking (<code>pulseiq://</code>) maps URLs onto the same routes.</p>
+</section>
+
+<section id="state">
+  <h2>6. State Management Design</h2>
+  <table>
+    <tr><th>Store</th><th>Domain</th><th>Persistence</th></tr>
+    <tr><td><code>useGlobalStore</code></td><td>onboarding, theme</td><td>AsyncStorage</td></tr>
+    <tr><td><code>useAuthStore</code></td><td>user, token, watchlist, alerts, biometrics</td><td><b>EncryptedStorage</b></td></tr>
+    <tr><td><code>useEventsStore</code></td><td>events list</td><td>AsyncStorage cache</td></tr>
+    <tr><td><code>useSentimentStore</code></td><td>sentiment list</td><td>AsyncStorage cache</td></tr>
+    <tr><td><code>useSentimentProcessedStore</code></td><td>AI-loader memory per ticker</td><td>session only</td></tr>
+    <tr><td><code>useMarketIndicesStore</code></td><td>market indices</td><td>AsyncStorage cache</td></tr>
+  </table>
+  <p class="muted">Rule: secrets → EncryptedStorage · cacheable data → AsyncStorage · UI-only flags → memory.</p>
+</section>
+
+<section id="flows">
+  <h2>7. Client Data-Flow Designs</h2>
+
+  <h3>7.1 Auth lifecycle — login, refresh, auto-logout</h3>
+  <div class="diagram">
+    <pre class="mermaid">
+sequenceDiagram
+  actor U as User
+  participant LS as LoginScreen
+  participant AS as useAuthStore
+  participant API as ApiClient
+  participant BE as Express API
+  participant SS as EncryptedStorage
+
+  U->>LS: email + password
+  LS->>AS: login()
+  AS->>API: POST /auth/login
+  API->>BE: fetch
+  BE-->>API: token + user
+  AS->>SS: save token + user
+  AS->>AS: schedule refresh (exp - 5min)
+  AS-->>LS: authenticated - enter app
+    </pre>
+  </div>
+  <div class="card">
+    <p><b>Ongoing protection:</b> scheduled refresh 5 min before JWT expiry · any 401 triggers
+       silent refresh + request retry · startup <code>restoreAuth()</code> logs out on expired token.</p>
+  </div>
+
+  <h3>7.2 Cache-first data load (events / sentiment / market)</h3>
+  <div class="diagram">
+    <pre class="mermaid">
+sequenceDiagram
+  participant Scr as Screen
+  participant Store as Zustand Store
+  participant Svc as Service
+  participant Net as NetInfo
+  participant BE as Express API
+  participant Cache as AsyncStorage
+
+  Scr->>Store: loadEvents()
+  Store->>Svc: eventService.getAll()
+  Svc->>Net: online?
+  alt Online
+    Svc->>BE: GET /api/events
+    BE-->>Svc: JSON
+    Svc->>Cache: save
+    Svc-->>Store: fresh data
+  else Offline or error
+    Cache-->>Svc: last-known JSON
+    Svc-->>Store: cached data or error state
+  end
+  Store-->>Scr: events + flags
+    </pre>
+  </div>
+</section>
+
+<section id="backend">
+  <h2>8. Backend Architecture</h2>
+  <div class="diagram">
+    <pre class="mermaid">
+flowchart TB
+  IDX[index.ts :3001] --> APP[app.ts]
+  APP --> SEED{empty DB?} -- yes --> SF[seed.ts]
+  APP --> CORS[cors *]
+  APP --> JP[express.json]
+  subgraph routes [Routes]
+    RA[auth]
+    RE[events]
+    RM[market]
+    RS[sentiment]
+  end
+  APP --> routes
+  RA --> G[JWT middleware]
+  G --> DB[(sql.js)]
+  RE --> DB
+  RM --> DB
+  RS --> DB
+  APP --> EH[error handler]
+    </pre>
+  </div>
+  <table>
+    <tr><th>Method</th><th>Path</th><th>Auth</th><th>Purpose</th></tr>
+    <tr><td>POST</td><td>/api/auth/signup · login · refresh</td><td>—/—/token</td><td>JWT auth cycle</td></tr>
+    <tr><td>GET</td><td>/api/events · /:id · /search</td><td>—</td><td>Event list / detail / search</td></tr>
+    <tr><td>GET</td><td>/api/sentiment · /:ticker</td><td>—</td><td>Sentiment reports</td></tr>
+    <tr><td>GET</td><td>/api/market/indices</td><td>—</td><td>Market snapshot</td></tr>
+    <tr><td>GET</td><td>/api/health</td><td>—</td><td>Liveness</td></tr>
+  </table>
+</section>
+
+<section id="erd">
+  <h2>9. Data Model (ER Diagram)</h2>
+  <div class="diagram">
+    <pre class="mermaid">
+erDiagram
+  users {
+    string id PK
+    string name
+    string email UK
+    string password
+    string watchlist
+    string alert_preferences
+  }
+  companies {
+    string id PK
+    string name
+    string ticker UK
+    string sector
+    string exchange
+  }
+  events {
+    string id PK
+    string type
+    string company_id FK
+    string title
+    string date
+    string status
+    string ipo_data
+    string earnings_data
+    string leadership_data
+  }
+  sentiment {
+    string ticker PK
+    string company
+    int score
+    string level
+    string history
+    string headlines
+  }
+  market_indices {
+    string name PK
+    string symbol
+    real value
+    real change_percent
+  }
+  companies ||--o{ events : issues
+    </pre>
+  </div>
+  <p class="muted">Complex fields (ipo_data, headlines, history…) are JSON strings in SQLite,
+     parsed in route handlers so the app always receives clean objects.</p>
+</section>
+
+<section id="security">
+  <h2>10. Security Design</h2>
+  <table>
+    <tr><th>Concern</th><th>Mechanism</th></tr>
+    <tr><td>Passwords</td><td>bcryptjs hashing server-side</td></tr>
+    <tr><td>Session</td><td>JWT 7d with exp claim</td></tr>
+    <tr><td>Token at rest</td><td>EncryptedStorage (Keychain / Keystore)</td></tr>
+    <tr><td>Authorization</td><td>AuthGate guards; guests read-only</td></tr>
+    <tr><td>Auto-logout</td><td>Expiry checked at startup + after failed refresh</td></tr>
+  </table>
+</section>
+
+<section id="crosscut">
+  <h2>11. Cross-Cutting Concerns</h2>
+  <table>
+    <tr><th>Concern</th><th>Implementation</th></tr>
+    <tr><td>Offline</td><td>NetInfo + AsyncStorage cache fallback + offline banner</td></tr>
+    <tr><td>Loading UX</td><td>Skeleton components on every major screen</td></tr>
+    <tr><td>Accessibility</td><td>ARIA-like labels, dynamic text, WCAG AA contrast audit</td></tr>
+    <tr><td>Platform polish</td><td>iOS spring transitions + native tabs · Android haptics + edge-to-edge</td></tr>
+    <tr><td>i18n</td><td>Dependency-free t() engine (en.ts, pluggable locales)</td></tr>
+    <tr><td>Observability</td><td>Sentry wrapper + dev analytics stub</td></tr>
+    <tr><td>Testing</td><td>80 Jest tests (12 suites) + Detox E2E scaffold</td></tr>
+    <tr><td>CI</td><td>GitHub Actions: lint → typecheck → test → builds</td></tr>
+  </table>
+</section>
+
+<section id="adr">
+  <h2>12. Key Design Decisions (ADR-lite)</h2>
+  <table>
+    <tr><th>#</th><th>Decision</th><th>Why</th></tr>
+    <tr><td>1</td><td>Local-only backend</td><td>FYP reliability, zero cost, full control</td></tr>
+    <tr><td>2</td><td>sql.js (WASM SQLite)</td><td>No native builds, file-based, portable</td></tr>
+    <tr><td>3</td><td>Zustand over Redux</td><td>Minimal boilerplate, fits MVVM-VM role</td></tr>
+    <tr><td>4</td><td>Feature-sliced folders</td><td>Vertical slices keep related code co-located</td></tr>
+    <tr><td>5</td><td>Service façade + ApiClient</td><td>Enabled mock→live swap with zero UI changes</td></tr>
+    <tr><td>6</td><td>Cache-first, stale-on-error</td><td>Instant data + graceful API failure</td></tr>
+    <tr><td>7</td><td>Platform-switched tabs</td><td>Native feel on iOS, full control on Android</td></tr>
+    <tr><td>8</td><td>Tokens in EncryptedStorage</td><td>OS-level Keychain/Keystore protection</td></tr>
+    <tr><td>9</td><td>TypeScript pinned to 5.x</td><td>ESLint toolchain incompatible with TS7</td></tr>
+    <tr><td>10</td><td>JSON columns in SQLite</td><td>Read-heavy scope; simplicity over 3NF</td></tr>
+  </table>
+</section>
+
+<section id="stack">
+  <h2>13. Technology Stack</h2>
+  <table>
+    <tr><th>Layer</th><th>Choice</th></tr>
+    <tr><td>Mobile</td><td>React Native 0.84 · React 19.2 · TypeScript 5.9 (strict)</td></tr>
+    <tr><td>Navigation / Styling / State / Animation</td><td>React Navigation 7 · NativeWind v4 · Zustand 5 · Reanimated 4</td></tr>
+    <tr><td>Storage</td><td>EncryptedStorage (tokens) + AsyncStorage (cache)</td></tr>
+    <tr><td>Backend</td><td>Express 4 + sql.js (SQLite) + JWT + bcryptjs · Node ≥ 22</td></tr>
+    <tr><td>Quality</td><td>Jest 29 · Detox · ESLint · GitHub Actions · Fastlane</td></tr>
+  </table>
+</section>
+
+</main>
+
+<footer>
+  PulseIQ — Architecture &amp; Design · generated 2026-10-15 · source: <code>docs/fyp/ARCHITECTURE.md</code> ·
+  diagrams rendered with Mermaid (CDN — internet required once). Print → Save as PDF for slides.
+</footer>
+
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({
+    startOnLoad: true,
+    theme: 'neutral',
+    fontFamily: 'Segoe UI, sans-serif',
+    flowchart: { curve: 'basis', htmlLabels: true },
+    themeVariables: {
+      primaryColor: '#eef2ff',
+      primaryTextColor: '#1e293b',
+      primaryBorderColor: '#6366f1',
+      lineColor: '#64748b',
+      secondaryColor: '#f0fdf4',
+      tertiaryColor: '#fff7ed',
+    },
+  });
+</script>
+</body>
+</html>

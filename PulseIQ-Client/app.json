@@ -1,0 +1,13 @@
+{
+  "name": "PulseIQ",
+  "displayName": "PulseIQ",
+  "version": "1.0.0",
+  "buildNumber": 1,
+  "description": "Financial Event Tracking & Sentiment Analysis",
+  "scheme": "pulseiq",
+  "appStoreUrl": "https://apps.apple.com/app/pulseiq",
+  "playStoreUrl": "https://play.google.com/store/apps/details?id=com.pulseiq",
+  "privacyPolicyUrl": "https://pulseiq.app/privacy",
+  "termsUrl": "https://pulseiq.app/terms",
+  "supportEmail": "support@pulseiq.app"
+}

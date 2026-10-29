@@ -1,0 +1,6 @@
+app_identifier("com.pulseiq")
+apple_id(ENV["APPLE_ID"])
+team_id(ENV["APPLE_TEAM_ID"])
+
+json_key_file(ENV["PLAY_JSON_KEY_FILE"])
+package_name("com.pulseiq")

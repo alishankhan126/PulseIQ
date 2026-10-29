@@ -1,0 +1,41 @@
+default_platform(:ios)
+
+platform :ios do
+  desc "Build iOS release and upload to TestFlight"
+  lane :beta do
+    match(type: "appstore")
+    build_app(
+      scheme: "PulseIQ",
+      export_method: "app-store",
+      clean: true
+    )
+    upload_to_testflight(
+      skip_waiting_for_build_processing: true
+    )
+  end
+
+  desc "Take screenshots on iOS simulator"
+  lane :screenshots do
+    capture_screenshots(
+      scheme: "PulseIQ",
+      output_directory: "./fastlane/screenshots/ios"
+    )
+  end
+end
+
+platform :android do
+  desc "Build Android release and upload to Play Console (internal track)"
+  lane :beta do
+    gradle(
+      task: "bundle",
+      build_type: "Release",
+      project_dir: "android/"
+    )
+    upload_to_play_store(
+      track: "internal",
+      skip_upload_apk: true,
+      skip_upload_aab: false,
+      release_status: "completed"
+    )
+  end
+end
