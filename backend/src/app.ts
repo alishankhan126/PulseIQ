@@ -8,6 +8,9 @@ import { initDb, queryOne } from './db/connection';
 import { errorHandler } from './middleware/errorHandler';
 import { authMiddleware } from './middleware/auth';
 import { startImporter } from './services/importer';
+import { loadSnapshots } from './services/marketData/cache';
+import { getIndexQuotes } from './services/marketData';
+import { loadSentiment } from './routes/sentiment';
 import authRoutes from './routes/auth';
 import meRoutes from './routes/me';
 import eventRoutes from './routes/events';
@@ -88,6 +91,16 @@ export async function start() {
   createTables();
   await autoSeedIfEmpty();
   startImporter();
+
+  // Rehydrate persisted cache snapshots (sentiment aggregate, index quotes) so a
+  // restart during a provider outage still has stale fallback data available.
+  loadSnapshots();
+
+  // Background warm-up: fetch index quotes and sentiment before the first user
+  // request, so opening the dashboard does not pay the cold ~18s sentiment cost.
+  void getIndexQuotes().catch(() => {});
+  void loadSentiment().catch(() => {});
+
   return app;
 }
 

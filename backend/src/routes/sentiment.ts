@@ -17,9 +17,29 @@ function trackedCompanies(): { ticker: string; company: string }[] {
     .filter(row => row.ticker.length > 0);
 }
 
-async function loadSentiment(): Promise<SentimentData[]> {
+/**
+ * Warm-up entry point — also called from app.start() in the background so the
+ * first dashboard load hits a warm cache instead of paying the cold ~18s cost.
+ */
+export async function loadSentiment(): Promise<SentimentData[]> {
   const cached = cacheGet<SentimentData[]>('sentiment:all');
   if (cached && cached.length > 0) return cached;
+
+  // Serve-stale-while-revalidate: if we have an expired snapshot (including one
+  // rehydrated from disk after a restart), return it immediately and refresh in
+  // the background. The dashboard stays usable while the upstream call runs.
+  const stale = cacheGetStale<SentimentData[]>('sentiment:all');
+  if (stale && stale.length > 0) {
+    dedupe('sentiment:all', async () => {
+      try {
+        const computed = await computeSentiment(trackedCompanies());
+        if (computed.length > 0) cacheSet('sentiment:all', computed, TTL.sentiment);
+      } catch (error) {
+        console.warn('[Sentiment] background refresh failed, keeping stale snapshot:', error);
+      }
+    }).catch(() => {});
+    return stale;
+  }
 
   return dedupe('sentiment:all', async () => {
     try {
@@ -32,10 +52,10 @@ async function loadSentiment(): Promise<SentimentData[]> {
       cacheSet('sentiment:all', computed, TTL.sentiment);
       return computed;
     } catch (error) {
-      const stale = cacheGetStale<SentimentData[]>('sentiment:all');
-      if (stale && stale.length > 0) {
+      const staleAfterFailure = cacheGetStale<SentimentData[]>('sentiment:all');
+      if (staleAfterFailure && staleAfterFailure.length > 0) {
         console.warn('[Sentiment] live compute failed, serving last known good snapshot:', error);
-        return stale;
+        return staleAfterFailure;
       }
       throw error;
     }

@@ -8,6 +8,8 @@ export const env = {
   JWT_SECRET: process.env.JWT_SECRET || 'pulseiq-dev-secret-key',
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '7d',
   DB_PATH: process.env.DB_PATH || './data/pulseiq.db',
+  /** Directory where low-churn cache snapshots (sentiment, indices) are persisted to disk. */
+  CACHE_DIR: process.env.CACHE_DIR || './data/cache',
   CORS_ORIGIN: process.env.CORS_ORIGIN || '*',
   IS_DEV: process.env.NODE_ENV !== 'production',
   /**

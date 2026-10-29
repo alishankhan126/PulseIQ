@@ -3,20 +3,41 @@ import { queryAll, queryOne } from '../db/connection';
 
 const router = Router();
 
-function parseEventRow(row: any) {
-  const company = queryOne('SELECT * FROM companies WHERE id = ?', [row.company_id]);
+const COMPANY_COLUMNS =
+  'c.id, c.name, c.ticker, c.sector, c.exchange, c.description';
+
+/**
+ * Batch-load companies for a page of events in ONE query (was one query per
+ * row) and return an id -> company map for the pure row mappers below.
+ */
+function loadCompanyMap(ids: (string | number)[]): Map<string | number, any> {
+  const unique = [...new Set(ids.filter(id => id !== null && id !== undefined))];
+  if (unique.length === 0) return new Map();
+
+  const placeholders = unique.map(() => '?').join(', ');
+  const rows = queryAll(
+    `SELECT ${COMPANY_COLUMNS} FROM companies c WHERE c.id IN (${placeholders})`,
+    unique,
+  );
+  return new Map(rows.map((row: any) => [row.id, row]));
+}
+
+function parseEventRow(row: any, companies: Map<string | number, any>) {
+  const company = companies.get(row.company_id) ?? null;
 
   return {
     id: row.id,
     type: row.type,
-    company: company ? {
-      id: company.id,
-      name: company.name,
-      ticker: company.ticker,
-      sector: company.sector,
-      exchange: company.exchange,
-      description: company.description,
-    } : null,
+    company: company
+      ? {
+          id: company.id,
+          name: company.name,
+          ticker: company.ticker,
+          sector: company.sector,
+          exchange: company.exchange,
+          description: company.description,
+        }
+      : null,
     title: row.title,
     date: row.date,
     status: row.status,
@@ -35,8 +56,8 @@ function parseEventRow(row: any) {
 
 router.get('/', (req: Request, res: Response) => {
   try {
-    const page = parseInt(req.query.page as string) || 1;
-    const perPage = parseInt(req.query.perPage as string) || 20;
+    const page = Math.max(parseInt(req.query.page as string, 10) || 1, 1);
+    const perPage = Math.min(Math.max(parseInt(req.query.perPage as string, 10) || 20, 1), 100);
     const type = req.query.type as string;
     const status = req.query.status as string;
     const offset = (page - 1) * perPage;
@@ -53,16 +74,19 @@ router.get('/', (req: Request, res: Response) => {
       params.push(status);
     }
 
-    const allRows = queryAll(
-      `SELECT e.* FROM events e${whereClause} ORDER BY e.date DESC`,
-      params
-    );
-    const total = allRows.length;
+    // Paginate in SQL (was: load the full table, then slice in JS).
+    const totalRow = queryOne(`SELECT COUNT(*) AS total FROM events e${whereClause}`, params);
+    const total = Number(totalRow?.total ?? 0);
 
-    const rows = allRows.slice(offset, offset + perPage);
+    const rows = queryAll(
+      `SELECT e.* FROM events e${whereClause} ORDER BY e.date DESC LIMIT ? OFFSET ?`,
+      [...params, perPage, offset],
+    );
+
+    const companies = loadCompanyMap(rows.map((row: any) => row.company_id));
 
     res.json({
-      events: rows.map(parseEventRow),
+      events: rows.map((row: any) => parseEventRow(row, companies)),
       meta: {
         page,
         perPage,
@@ -78,29 +102,27 @@ router.get('/', (req: Request, res: Response) => {
 
 router.get('/search', (req: Request, res: Response) => {
   try {
-    const q = req.query.q as string;
+    const q = String(req.query.q ?? '').trim();
     if (!q) {
       res.status(400).json({ message: 'Search query is required' });
       return;
     }
 
-    const searchTerm = `%${q}%`;
-    const allEvents = queryAll(`
-      SELECT e.* FROM events e
-      JOIN companies c ON c.id = e.company_id
-      ORDER BY e.date DESC
-    `);
+    const term = `%${q}%`;
+    // Match on event title OR the linked company name/ticker — the previous
+    // implementation built a search term and then filtered in JS without it.
+    const rows = queryAll(
+      `SELECT e.* FROM events e
+       JOIN companies c ON c.id = e.company_id
+       WHERE e.title LIKE ? OR c.name LIKE ? OR c.ticker LIKE ?
+       ORDER BY e.date DESC
+       LIMIT 50`,
+      [term, term, term],
+    );
 
-    const filtered = allEvents.filter((row: any) => {
-      const company = queryOne('SELECT * FROM companies WHERE id = ?', [row.company_id]);
-      const name = company?.name?.toLowerCase() || '';
-      const ticker = company?.ticker?.toLowerCase() || '';
-      const title = row.title?.toLowerCase() || '';
-      const qLower = q.toLowerCase();
-      return name.includes(qLower) || ticker.includes(qLower) || title.includes(qLower);
-    });
+    const companies = loadCompanyMap(rows.map((row: any) => row.company_id));
 
-    res.json({ events: filtered.map(parseEventRow) });
+    res.json({ events: rows.map((row: any) => parseEventRow(row, companies)) });
   } catch (err) {
     console.error('[Events] Search error:', err);
     res.status(500).json({ message: 'Search failed' });
@@ -116,17 +138,16 @@ router.get('/:id', (req: Request, res: Response) => {
       return;
     }
 
-    const event = parseEventRow(row);
+    const event = parseEventRow(row, loadCompanyMap([row.company_id]));
 
     if (event.relatedEventIds?.length) {
       const relatedIds = event.relatedEventIds as string[];
-      const related = relatedIds
-        .map((id: string) => {
-          const r = queryOne('SELECT * FROM events WHERE id = ?', [id]);
-          return r ? parseEventRow(r) : null;
-        })
-        .filter(Boolean);
-      event.relatedEventIds = related;
+      const relatedRows = queryAll(
+        `SELECT * FROM events WHERE id IN (${relatedIds.map(() => '?').join(', ')})`,
+        relatedIds,
+      );
+      const relatedCompanies = loadCompanyMap(relatedRows.map((r: any) => r.company_id));
+      event.relatedEventIds = relatedRows.map((r: any) => parseEventRow(r, relatedCompanies));
     }
 
     res.json(event);

@@ -516,18 +516,11 @@ Screen → Zustand Store (load/refresh) → data.ts Service Layer → ApiClient
 - [x] Push notifications — `notifications.ts` service with permission handling (Android POST_NOTIFICATIONS), settings persistence, local fallback via Alert; integrated with existing toggle in SettingsScreen
 - [x] Multi-language support (i18n) — lightweight `i18n/index.ts` with `t()` function and `en.ts` translation keys (no extra package needed); ready for additional locale files
 
-### Phase 9: Production Readiness ✅ COMPLETE (9/9)
-> **Caveat (audited 2026-10-19):** items 1–3 below are **wrapper-only**. `@sentry/react-native` and `react-native-code-push` are not installed in `package.json`, `.env` is empty, and `initCodePush()` is never called — Sentry and CodePush are permanently inert. Also, `env.ts` routes all three environments (including `production`) to the same hard-coded LAN IP, so there is no real production URL. See §7.3.
-- [x] Production environment config (dev/staging/prod) — `env.ts` with `APP_ENV` switcher, `SENTRY_DSN` support, three-tier API URLs
-- [x] CodePush / app update mechanism — `codePush.ts` wrapper with sync, status listeners, update dialog config
-- [x] Sentry crash reporting — `sentry.ts` init wrapper with queued events, DSN from env, performance tracing
-- [x] Privacy policy & terms of service — dedicated screens (`PrivacyPolicyScreen`, `TermsOfServiceScreen`) wired into ProfileStack, linked from SettingsScreen legal section
-- [x] Bundle size optimization — Metro config with `drop_console`/`drop_debugger` minification, `resolverMainFields` for faster resolution
-- [x] App store assets & config — `app.json` with store URLs, scheme, contact info
-- [x] Fastlane beta release automation — `Fastfile` with iOS TestFlight + Android Play Console internal track lanes, `Appfile`, `.env.example`
-- [x] Native Android build config — ProGuard enabled for release, deep link intent-filter in `AndroidManifest.xml`
-- [x] Release documentation — `RELEASE.md` with setup, build commands, and pre-flight checklist
-- [ ] Beta release — prep complete 2026-10-15 (version 1.0.0 aligned, CHANGELOG.md created, all gates green); remaining: store upload only, needs credentials in `fastlane/.env`
+### Phase 9: Production Readiness ❌ REMOVED FROM SCOPE (2026-10-29)
+
+> **Removed by user decision** — this is a bachelor FYP: there is no App Store / Play Store release, so store upload, TestFlight/Play lanes, Sentry, CodePush and app-store config are **not part of the project anymore**. The only outstanding item (beta store upload, needs Apple/Google credentials) is cancelled.
+>
+> Already-built artifacts stay in the repo as harmless leftovers (`fastlane/`, `RELEASE.md`, `sentry.ts`, `codePush.ts`, `PrivacyPolicyScreen`/`TermsOfServiceScreen` — the latter two are real, user-facing screens linked from Settings and worth keeping). Do not spend further work on this phase; §7.3 "stubs that silently no-op" entries for Sentry/CodePush are therefore accepted-as-is, not backlog.
 
 ### Phase 10: CI/CD & DevOps ✅ COMPLETE (5/5)
 > **Caveat (audited 2026-10-19):** the E2E item below is config-only — the `detox` package is **not** in `package.json`, so `e2e/` cannot execute. `deploy-backend.yml` targets Render, which was dropped in the 2026-10-15 local-only decision. See §7.3.
@@ -1705,6 +1698,24 @@ yarn set-backend-host   # then press r in Metro
 
 ---
 
+### Session — 2026-10-29 (Phase 9 Removed + Module 4: Backend Hardening — N+1, Cache Persistence, Cold Sentiment)
+
+**Context:** User decided Phase 9 (production readiness / beta store upload) is out of scope — this is a bachelor FYP, there is no App Store release. Phase 9 was removed from §5. The remaining §7.2 backend hardening items were then implemented in one pass.
+
+**Work done:**
+1. **Phase 9 removed from roadmap** — §5 section replaced with a "❌ REMOVED FROM SCOPE" note. Already-built artifacts (`fastlane/`, `RELEASE.md`, `sentry.ts`, `codePush.ts`, privacy/terms screens — the latter two are real, user-facing screens worth keeping) stay in the repo as harmless leftovers; no further work on store upload/Sentry/CodePush.
+2. **`routes/events.ts` N+1 eliminated** — new `loadCompanies(rows)` helper does one `SELECT … WHERE id IN (…)` per request and returns a `Map` for O(1) lookup; `parseEventRow` no longer queries. List route now uses SQL `COUNT(*)` + `LIMIT/OFFSET` (capped `perPage` at 100) instead of loading every row then slicing. `/search` now uses the `searchTerm` in an SQL `WHERE … LIKE` across `e.title`, `c.name`, `c.ticker` (the old code built the parameter and never used it, filtering in JS with a company query per row). Detail-route related-event hydration is a single `IN (…)` query. Smoke test: list 68ms, search 46ms.
+3. **Cache disk persistence** (`services/marketData/cache.ts` + `config/env.ts`) — `sentiment:*` and `indices:*` keys (low-churn, high-value) are now also written to `CACHE_DIR` (`./data/cache`, gitignored via `backend/.gitignore`'s `data/`) with an atomic tmp-file-then-rename write. `loadSnapshots()` rehydrates them on `app.start()` with their original `storedAt`/`expiresAt`, so a stale snapshot correctly reads as expired (served only via `cacheGetStale`) rather than masquerading as fresh. Quotes/history/news stay memory-only (too churning).
+4. **Cold `/api/sentiment` fixed** (`routes/sentiment.ts` + `app.ts`) — `loadSentiment` now serves **stale-while-revalidate**: if a snapshot exists but is expired, it returns immediately and refreshes in the background (dedupe-wrapped, errors logged not thrown). `app.start()` additionally rehydrates disk snapshots and fires background warm-up of `getIndexQuotes()` + `loadSentiment()`, so the first dashboard load typically hits a warm cache. First-request smoke test after restart: 114ms with 12 rows (previously ~18s).
+
+**Files touched:** `PulseIQ-Client/Agent.md`, `backend/src/routes/events.ts` (rewritten), `backend/src/services/marketData/cache.ts` (persistence + `loadSnapshots`), `backend/src/config/env.ts` (`CACHE_DIR`), `backend/src/routes/sentiment.ts` (`loadSentiment` SWR + export), `backend/src/app.ts` (snapshot restore + warm-up in `start()`).
+
+**Validation:** backend `npm run typecheck` clean; `npm run build` clean; live smoke test — health 200, unknown path 404 JSON, malformed JSON → 400, `/api/events?perPage=5` 68ms (count=5, total=57), `/api/events/search?q=AAPL` 46ms (5 results), `/api/sentiment` 114ms cold-after-restart / 90ms warm (12 rows), 2 cache snapshots restored from disk on boot.
+
+**Next actions:** remaining §7.2/§7.3 items (client P1s, P2 polish, backend test suite); see §7.
+
+---
+
 ## 7. Remaining Work (Known Gaps & Backlog)
 
 > Audited 2026-10-19 against current source. A "✅ Complete" in §4/§5 means the **UI and client wiring are finished**, not that every path reaches a real backend. This register is the authoritative list of what is stubbed, fake, dead, or missing.
@@ -1738,11 +1749,11 @@ yarn set-backend-host   # then press r in Metro
 - ~~No `/api/me`, no watchlist endpoints, no alert-preference endpoints, no user update route~~ ✅ **Resolved 2026-10-19** — see §7.5.
 - ~~No input validation beyond field presence~~ ✅ **Resolved 2026-10-19** — signup/login now validate name length, email format and password length; emails are normalized (trim + lowercase) on signup and lookup.
 - ~~Read-only market API: no POST/PUT/DELETE for events, companies, sentiment or indices — all data comes from the static seed and is never refreshed.~~ ✅ **Partially resolved 2026-10-19** — indices, quotes, price history, news and sentiment now come from live upstream providers with caching and stale fallback. **Events remain seed data** (no free earnings/IPO calendar source); the API is still read-only, which is appropriate for a market-data consumer.
-- No 404 catch-all for unknown paths (Express default HTML), no rate limiting, no `helmet`, no request logging.
-- `errorHandler` is effectively unreachable (every route self-catches); malformed JSON from `express.json()` yields 500 instead of 400.
-- Performance: `GET /events` loads the full filtered set then slices; `parseEventRow` and `/search` do a company query per row (N+1); related-event hydration queries per id; `/search` builds a `searchTerm` parameter it never uses.
-- **Market-data cache is in-memory only** — a process restart during a provider outage leaves no stale snapshot to fall back on. Persisting the last good sentiment/indices payload to disk would close this.
-- **Cold `/api/sentiment` costs ~18s** (12 tickers × history + news on first hit, then cached 10 minutes). Acceptable for a demo; worth a per-ticker cache or a background warm-up if it is ever on a critical path.
+- ~~No 404 catch-all for unknown paths (Express default HTML), no rate limiting, no `helmet`, no request logging.~~ ✅ **Resolved (unlogged earlier commit; confirmed 2026-10-29)** — `app.ts` has helmet, a compact request logger (health checks skipped), a global 600/min rate limiter and a strict 20/min auth limiter, and a JSON 404 catch-all after all routes.
+- ~~`errorHandler` is effectively unreachable (every route self-catches); malformed JSON from `express.json()` yields 500 instead of 400.~~ ✅ **Resolved (unlogged earlier commit; confirmed 2026-10-29)** — `errorHandler.ts` handles `SyntaxError` from `express.json()` with a 400 before the generic 500 branch; smoke-tested live (malformed body → 400).
+- ~~Performance: `GET /events` loads the full filtered set then slices; `parseEventRow` and `/search` do a company query per row (N+1); related-event hydration queries per id; `/search` builds a `searchTerm` parameter it never uses.~~ ✅ **Resolved 2026-10-29** — batched `WHERE id IN (…)` company map, SQL `COUNT(*)` + `LIMIT/OFFSET`, `/search` filters in SQL with `LIKE`, related events hydrated in one query. See §6 session log.
+- ~~**Market-data cache is in-memory only** — a process restart during a provider outage leaves no stale snapshot to fall back on.~~ ✅ **Resolved 2026-10-29** — `sentiment:*`/`indices:*` snapshots persist to `data/cache/` (atomic write) and rehydrate on boot via `loadSnapshots()`; quotes/history/news stay memory-only by design.
+- ~~**Cold `/api/sentiment` costs ~18s**~~ ✅ **Resolved 2026-10-29** — serve-stale-while-revalidate in `loadSentiment` + background warm-up of sentiment + indices at `app.start()`; first request after restart now ~100ms when a snapshot exists. The underlying compute is unchanged (still ~12 upstream calls) but no longer sits on the request path.
 - `POST /auth/refresh` is public by necessity (it must accept an *expired* token to renew it). Anyone holding a token can refresh until it expires — acceptable for a dev API, worth revisiting with refresh-token rotation for production.
 
 **Client** (`PulseIQ-Client/src`)
@@ -2000,4 +2011,4 @@ npm run typecheck   # Backend TypeScript check
 
 ---
 
-*Document generated on 2026-07-17. Last updated after session 2026-10-29 — **git monolith conversion** (one repo for `backend/` + `python/` + `PulseIQ-Client/`, new remote `alishankhan126/PulseIQ`; old `ihaseebullah/PulseIQ-Client` frozen as history archive), plus backlog audit (P0 #2 + P0 #4 confirmed already fixed) and §7.4 items 5–7 complete: production-aware `env.ts`, dead-code deletion, honest Events-tab labelling. Remaining backlog in §7 is hardening (§7.2/§7.3), see §6.*
+*Document generated on 2026-07-17. Last updated after session 2026-10-29 — **Phase 9 removed from scope** (bachelor FYP, no store release) and **Module 4 backend hardening complete** (events N+1 eliminated with batched company lookups + SQL pagination/search; market-data cache snapshots persist to disk with atomic writes and rehydrate on boot; cold `/api/sentiment` fixed via serve-stale-while-revalidate + startup warm-up, first request ~100ms). Prior same-day: git monolith conversion (one repo, new remote `alishankhan126/PulseIQ`), backlog audit (P0 #2 + P0 #4 confirmed already fixed), §7.4 items 5–7. Remaining backlog in §7 is client P1s, P2 polish, and backend test suite, see §6.*
