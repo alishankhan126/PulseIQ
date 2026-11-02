@@ -81,7 +81,7 @@ yarn android
 
 ## Project Status
 
-For the current implementation status, completion points, and remaining work items, see [ASSISTANT_PROJECT_HISTORY.md](ASSISTANT_PROJECT_HISTORY.md).
+For the current implementation status, completion points, and remaining work items, see [Agent.md](Agent.md).
 
 ---
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import { PressableScale } from '@components/PressableScale';
-import { View, Text, Switch, Appearance, Alert } from 'react-native';
+import { View, Text, Switch } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTabBarContentPadding } from '@navigation/useTabBarContentPadding';
@@ -9,7 +9,10 @@ import Ionicons from 'react-native-vector-icons/Ionicons';
 import { Card } from '@components/Card';
 import { AuthGate } from '@components/AuthGate/AuthGate';
 import { useAuthStore } from '@features/auth/store/useAuthStore';
+import { useGlobalStore } from '@store/useGlobalStore';
 import { RootStackNavigationProp } from '@navigation/types';
+import { isBiometricAvailable, promptBiometric } from '@services/biometrics';
+import { t } from '@i18n/index';
 import {
   requestNotificationPermission,
   getNotificationSettings,
@@ -25,6 +28,8 @@ export const SettingsScreen = () => {
   const biometricAvailable = useAuthStore(state => state.biometricAvailable);
   const setBiometricEnabled = useAuthStore(state => state.setBiometricEnabled);
   const setBiometricAvailable = useAuthStore(state => state.setBiometricAvailable);
+  const themeOverride = useGlobalStore(state => state.themeOverride);
+  const setThemeOverride = useGlobalStore(state => state.setThemeOverride);
   const tabBarPadding = useTabBarContentPadding();
   const [notifications, setNotifications] = React.useState(true);
   const [analytics, setAnalytics] = React.useState(true);
@@ -43,52 +48,35 @@ export const SettingsScreen = () => {
   };
 
   React.useEffect(() => {
-    const checkBiometrics = async () => {
-      try {
-        if (typeof globalThis !== 'undefined' && (globalThis as any).__TEST__) return;
-        const { Platform } = require('react-native');
-        if (Platform.OS === 'ios' || Platform.OS === 'android') {
-          setBiometricAvailable(true);
-        }
-      } catch {
-        setBiometricAvailable(false);
-      }
+    let cancelled = false;
+    isBiometricAvailable().then(available => {
+      if (!cancelled) setBiometricAvailable(available);
+    });
+    return () => {
+      cancelled = true;
     };
-    checkBiometrics();
   }, [setBiometricAvailable]);
 
   const handleBiometricToggle = async (value: boolean) => {
     if (value) {
-      Alert.alert(
-        'Enable Biometric Auth',
-        'Use Face ID / fingerprint to quickly sign in to PulseIQ.',
-        [
-          { text: 'Cancel', style: 'cancel', onPress: () => {} },
-          {
-            text: 'Enable',
-            onPress: () => setBiometricEnabled(true),
-          },
-        ],
-      );
+      // A real OS prompt — enabling without a successful authentication does nothing.
+      const ok = await promptBiometric('Enable biometric lock for PulseIQ');
+      if (ok) await setBiometricEnabled(true);
     } else {
       await setBiometricEnabled(false);
     }
   };
 
-  const currentTheme: ThemeOption =
-    Appearance.getColorScheme() === 'dark' ? 'dark' : 'light';
+  const currentTheme: ThemeOption = themeOverride ?? 'system';
 
   const handleThemeChange = (option: ThemeOption) => {
-    if (option === 'system') {
-      return;
-    }
-    Appearance.setColorScheme(option);
+    setThemeOverride(option === 'system' ? null : option);
   };
 
   const themeOptions: { key: ThemeOption; label: string; icon: string }[] = [
-    { key: 'light', label: 'Light', icon: 'sunny-outline' },
-    { key: 'dark', label: 'Dark', icon: 'moon-outline' },
-    { key: 'system', label: 'Auto', icon: 'phone-portrait-outline' },
+    { key: 'light', label: t('settings.light'), icon: 'sunny-outline' },
+    { key: 'dark', label: t('settings.dark'), icon: 'moon-outline' },
+    { key: 'system', label: t('settings.auto'), icon: 'phone-portrait-outline' },
   ];
 
   const SEPARATOR = 'border-b border-zinc-100 dark:border-zinc-800';
@@ -107,13 +95,13 @@ export const SettingsScreen = () => {
 
         <View className="gap-2">
           <Text className="text-xs font-semibold tracking-widest text-zinc-500 dark:text-zinc-400 uppercase px-1">
-            Appearance
+            {t('settings.appearance')}
           </Text>
           <Card className="p-0 overflow-hidden">
             <View className={`px-4 py-4 gap-3 ${SEPARATOR}`}>
               <View className="flex-row items-center gap-2 mb-1">
                 <Ionicons name="color-palette-outline" size={16} color="#A1A1AA" />
-                <Text className="text-sm font-medium text-zinc-800 dark:text-zinc-200">Theme</Text>
+                <Text className="text-sm font-medium text-zinc-800 dark:text-zinc-200">{t('settings.theme')}</Text>
               </View>
               <View className="flex-row gap-2">
                 {themeOptions.map(opt => {
@@ -141,14 +129,14 @@ export const SettingsScreen = () => {
 
         <View className="gap-2">
           <Text className="text-xs font-semibold tracking-widest text-zinc-500 dark:text-zinc-400 uppercase px-1">
-            Preferences
+            {t('settings.preferences')}
           </Text>
           <Card className="p-0 overflow-hidden">
             {[
-              { icon: 'notifications-outline', label: 'Push Notifications', value: notifications, onToggle: handleNotificationToggle },
-              { icon: 'bar-chart-outline', label: 'Usage Analytics', value: analytics, onToggle: setAnalytics },
+              { icon: 'notifications-outline', label: t('settings.pushNotifications'), value: notifications, onToggle: handleNotificationToggle },
+              { icon: 'bar-chart-outline', label: t('settings.usageAnalytics'), value: analytics, onToggle: setAnalytics },
               ...(biometricAvailable
-                ? [{ icon: 'finger-print-outline', label: 'Biometric Auth', value: biometricEnabled, onToggle: handleBiometricToggle }]
+                ? [{ icon: 'finger-print-outline', label: t('settings.biometricAuth'), value: biometricEnabled, onToggle: handleBiometricToggle }]
                 : []),
             ].map((item, i, arr) => (
               <View
@@ -171,17 +159,17 @@ export const SettingsScreen = () => {
 
         <View className="gap-2">
           <Text className="text-xs font-semibold tracking-widest text-zinc-500 dark:text-zinc-400 uppercase px-1">
-            Legal
+            {t('settings.legal')}
           </Text>
           <Card className="p-0 overflow-hidden">
             {[
-              { label: 'Terms of Service', screen: 'TermsOfService' },
-              { label: 'Privacy Policy', screen: 'PrivacyPolicy' },
-              { label: 'Open Source Licenses', screen: null },
+              { label: t('settings.terms'), screen: 'TermsOfService' },
+              { label: t('settings.privacy'), screen: 'PrivacyPolicy' },
+              { label: t('settings.licenses'), screen: 'Licenses' },
             ].map((item, i, arr) => (
               <PressableScale
                 key={item.label}
-                onPress={() => item.screen ? navigation.navigate(item.screen as any) : undefined}
+                onPress={() => navigation.navigate(item.screen as any)}
                 className={`flex-row items-center justify-between px-4 py-3.5 ${
                   i < arr.length - 1 ? SEPARATOR : ''
                 }`}>
@@ -193,7 +181,7 @@ export const SettingsScreen = () => {
         </View>
 
         <Text className="text-xs text-zinc-500 dark:text-zinc-400 text-center">
-          PulseIQ v1.0.0
+          {t('settings.version', { version: '1.0.0' })}
         </Text>
       </AppScrollList>
     </SafeAreaView>

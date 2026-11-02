@@ -214,5 +214,19 @@ export function createTables() {
     )
   `);
 
+  db.run(`
+    CREATE TABLE IF NOT EXISTS device_tokens (
+      token TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      platform TEXT NOT NULL DEFAULT 'android',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    )
+  `);
+  db.run(`
+    CREATE INDEX IF NOT EXISTS idx_device_tokens_user
+    ON device_tokens(user_id)
+  `);
+
   migrate(db);
 }

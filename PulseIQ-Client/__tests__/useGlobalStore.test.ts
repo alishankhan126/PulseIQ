@@ -42,4 +42,32 @@ describe('useGlobalStore', () => {
     useGlobalStore.getState().hydrate({ hasCompletedOnboarding: false });
     expect(useGlobalStore.getState().hasCompletedOnboarding).toBe(false);
   });
+
+  it('setThemeOverride applies the scheme to Appearance and persists it', () => {
+    const setColorScheme = jest
+      .spyOn(require('react-native').Appearance, 'setColorScheme')
+      .mockImplementation(() => {});
+
+    useGlobalStore.getState().setThemeOverride('dark');
+
+    expect(useGlobalStore.getState().themeOverride).toBe('dark');
+    expect(setColorScheme).toHaveBeenCalledWith('dark');
+    expect(mockSaveItem).toHaveBeenCalledWith(STORAGE_KEYS.THEME, 'dark');
+
+    setColorScheme.mockRestore();
+  });
+
+  it('setThemeOverride(null) resets to system ("unspecified")', () => {
+    const setColorScheme = jest
+      .spyOn(require('react-native').Appearance, 'setColorScheme')
+      .mockImplementation(() => {});
+
+    useGlobalStore.getState().setThemeOverride(null);
+
+    expect(useGlobalStore.getState().themeOverride).toBeNull();
+    expect(setColorScheme).toHaveBeenCalledWith('unspecified');
+    expect(mockSaveItem).toHaveBeenCalledWith(STORAGE_KEYS.THEME, null);
+
+    setColorScheme.mockRestore();
+  });
 });

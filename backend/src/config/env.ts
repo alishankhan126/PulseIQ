@@ -27,4 +27,10 @@ export const env = {
    * Without a key the app runs entirely on the free providers.
    */
   FINNHUB_API_KEY: process.env.FINNHUB_API_KEY?.trim() || '',
+  /**
+   * Optional. Full service-account JSON for Firebase Cloud Messaging (one line).
+   * When set, POST /api/me/device-token registrations can actually be pushed to
+   * via services/push.ts; without it the send path logs and no-ops.
+   */
+  FIREBASE_SERVICE_ACCOUNT: process.env.FIREBASE_SERVICE_ACCOUNT || '',
 };

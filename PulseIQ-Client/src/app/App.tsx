@@ -1,16 +1,19 @@
 import '../../global.css';
 
 import React from 'react';
-import { StatusBar, useColorScheme } from 'react-native';
+import { StatusBar } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { RootNavigator } from '@navigation/RootNavigator';
 import { linking } from '@navigation/linking';
 import { initSentry } from '@services/sentry';
+import { useAppColorScheme } from '@hooks/useAppColorScheme';
 import { HydrationProvider } from './HydrationProvider';
+import { UnlockGate } from './UnlockGate';
 
 export default function App() {
-  const isDark = useColorScheme() === 'dark';
+  const colorScheme = useAppColorScheme();
+  const isDark = colorScheme === 'dark';
 
   React.useEffect(() => {
     initSentry();
@@ -24,9 +27,11 @@ export default function App() {
         translucent
       />
       <HydrationProvider>
-        <NavigationContainer linking={linking}>
-          <RootNavigator />
-        </NavigationContainer>
+        <UnlockGate>
+          <NavigationContainer linking={linking}>
+            <RootNavigator />
+          </NavigationContainer>
+        </UnlockGate>
       </HydrationProvider>
     </SafeAreaProvider>
   );

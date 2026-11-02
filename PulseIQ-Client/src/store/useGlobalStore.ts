@@ -1,15 +1,18 @@
 import { create } from 'zustand';
+import { Appearance } from 'react-native';
 
 import { STORAGE_KEYS } from '@config/constants';
 import { saveItem } from '@utils/storage';
 
+type ThemeChoice = 'light' | 'dark' | null; // null = follow system
+
 interface GlobalState {
   hasCompletedOnboarding: boolean;
   isLoading: boolean;
-  themeOverride: 'light' | 'dark' | null;
+  themeOverride: ThemeChoice;
   completeOnboarding: () => void;
   setIsLoading: (loading: boolean) => void;
-  setThemeOverride: (theme: 'light' | 'dark' | null) => void;
+  setThemeOverride: (theme: ThemeChoice) => void;
   hydrate: (state: Partial<Pick<GlobalState, 'hasCompletedOnboarding' | 'themeOverride'>>) => void;
 }
 
@@ -24,6 +27,13 @@ export const useGlobalStore = create<GlobalState>(set => ({
     void saveItem(STORAGE_KEYS.ONBOARDING_COMPLETED, true);
   },
   setIsLoading: loading => set({ isLoading: loading }),
-  setThemeOverride: theme => set({ themeOverride: theme }),
+  setThemeOverride: theme => {
+    // Appearance.setColorScheme ('unspecified' = follow system) is what every
+    // useColorScheme() consumer — including NativeWind's dark: classes — actually
+    // reads, so the override has to be applied there too, not just held in the store.
+    Appearance.setColorScheme(theme ?? 'unspecified');
+    void saveItem(STORAGE_KEYS.THEME, theme);
+    set({ themeOverride: theme });
+  },
   hydrate: state => set(state),
 }));

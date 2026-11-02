@@ -61,6 +61,29 @@ jest.mock('react-native-encrypted-storage', () => ({
   removeItem: jest.fn(async () => null),
 }));
 
+jest.mock('@notifee/react-native', () => {
+  const AuthorizationStatus = { DENIED: 0, AUTHORIZED: 1, PROVISIONAL: 2, EPHEMERAL: 3 };
+  return {
+    __esModule: true,
+    default: {
+      requestPermission: jest.fn(async () => ({ authorizationStatus: AuthorizationStatus.AUTHORIZED })),
+      getNotificationSettings: jest.fn(async () => ({ authorizationStatus: AuthorizationStatus.AUTHORIZED })),
+      createChannel: jest.fn(async () => 'pulseiq-alerts'),
+      displayNotification: jest.fn(async () => 'notification-id'),
+    },
+    AndroidImportance: { MIN: 1, LOW: 2, DEFAULT: 3, HIGH: 4, MAX: 5 },
+    AuthorizationStatus,
+  };
+});
+
+jest.mock('react-native-biometrics', () => {
+  const instance = {
+    isSensorAvailable: jest.fn(async () => ({ available: true, biometryType: 'FaceID' })),
+    simplePrompt: jest.fn(async () => ({ success: true })),
+  };
+  return { __esModule: true, default: jest.fn(() => instance) };
+});
+
 jest.mock('@react-native-async-storage/async-storage', () => ({
   setItem: jest.fn(async () => null),
   getItem: jest.fn(async () => null),

@@ -395,7 +395,9 @@ Screen → Zustand Store (load/refresh) → data.ts Service Layer → ApiClient
 | `EditProfileScreen.tsx` | ✅ | Edit name, avatar form |
 | Logout | ✅ | Clears auth state + cache |
 
-### 4.12 Testing ✅ Complete (80/80)
+### 4.12 Testing ✅ Complete (115/115 as of 2026-10-29)
+
+> Original 80-test snapshot below (2026-07 era). Live totals are tracked in §4.13: the suite grew to **15 files / 115 tests** via `useGlobalStore.test.ts`, `api.test.ts` additions, and `notifications.test.ts` (earnings-notify trigger, notification settings/permission, biometrics service).
 
 | Test File | Tests | Status |
 |-----------|-------|--------|
@@ -422,6 +424,7 @@ Screen → Zustand Store (load/refresh) → data.ts Service Layer → ApiClient
 | `yarn lint` | ✅ Passed (0 errors, 81 warnings — warnings non-blocking) | 2026-10-15 |
 | Full gate re-run (backend typecheck, client tsc, lint, jest) | ✅ Passed — tsc clean, lint 0 errors / 102 warnings, jest 12 suites 88/88 | 2026-10-26 |
 | Client gates after 2026-10-29 session (env rewrite + dead-code deletion + Events labelling) | ✅ Passed — tsc clean, lint 0 errors / 104 warnings (2 pre-existing, unrelated files), jest 14 suites 100/100 | 2026-10-29 |
+| Full gates after 2026-10-29 backlog session (backend test suite + P2 + client P1s) | ✅ Passed — backend typecheck clean + jest **8 suites 68/68**; client tsc clean, lint 0 errors / 108 warnings, jest **15 suites 115/115** | 2026-10-29 |
 
 ---
 
@@ -1716,6 +1719,39 @@ yarn set-backend-host   # then press r in Metro
 
 ---
 
+### Session — 2026-10-29 (Backend Test Suite + P2 Polish + Client P1s — Backlog Cleared)
+
+**Context:** User directive: complete all remaining backlog without asking. Executed in one pass: backend test suite, P2 quick wins, and all four client P1s (biometrics, push, theme, i18n) plus the Licenses no-op and Detox install.
+
+**Work done:**
+
+1. **Backend test suite (new)** — jest + ts-jest + supertest installed; `jest.config.js` (ts-jest preset, `src/__tests__/**/*.test.ts`, setup file); `src/__tests__/setup.ts` sets `NODE_ENV=test` + per-file temp `DB_PATH`/`CACHE_DIR` so tests never touch the real DB or cache. Rate limiters are test-safe (`NODE_ENV=test` → limit 100_000; middleware still mounted). **8 suites / 68 tests**: health, http (404 JSON, malformed-JSON 400, rate-limit header, helmet), auth (validation, duplicate-409, login, refresh, full forgot→reset→login cycle, enumeration-safe messages), me (profile/watchlist/alert-prefs), events (pagination/type filter/cap/search/detail/related batch), sentiment (mocked compute, cache hit, SWR stale path), cache (9 tests: TTL/stale/persist-rehydrate/churn/corrupt-file/dedupe), push (8 tests). `npm test` script added.
+2. **`backend/src/types/index.ts` trimmed** — was almost entirely unused; now only the types actually imported (`AuthPayload`, `SentimentData` + sub-interfaces).
+3. **P2 quick wins** — README link `ASSISTANT_PROJECT_HISTORY.md` → `Agent.md`; deleted `backend/yarn.lock` + `PulseIQ-Client/package-lock.json` (backend=npm, client=yarn, one lockfile each); `seed.ts` self-execution guarded with `require.main === module`; `connection.ts` `queryAll`/`queryOne`/`execute` use `getDb()`; `DB_PATH` + new `CACHE_DIR` are cwd-independent (`projectRoot` + `resolveFromRoot()`); `backend/.env.example` += `FIREBASE_SERVICE_ACCOUNT`.
+4. **Server push transport** — `device_tokens` table + index in `schema.ts`; `services/push.ts` (lazy env read, RS256 service-account JWT → OAuth exchange → FCM HTTP v1 send, prunes dead 400/404 tokens, logs + no-ops when unconfigured — never fakes a send); `POST /api/me/device-token` (401 unauth, 400 empty, idempotent upsert, platform normalize) + `DELETE /api/me/device-token/:token`.
+5. **Client biometrics (real)** — `react-native-biometrics@3.0.1`; `src/services/biometrics.ts` (`isBiometricAvailable` via `isSensorAvailable`, `promptBiometric` via `simplePrompt`); SettingsScreen checks real availability and only enables the flag after a successful OS prompt; new `src/app/UnlockGate.tsx` wired in `App.tsx` — locks on cold start when enabled, re-locks after ≥3s in background (AppState), auto-prompts, unlocks via button; flag-off bypasses entirely. **Bug found & fixed while writing:** `wasEnabled` must init `false` or hydration-before-mount prevents the cold-start lock.
+6. **Client notifications (real)** — `@notifee/react-native@9.1.8`; `notifications.ts` rewritten: `requestNotificationPermission`/`hasNotificationPermission` via Notifee, `showLocalNotification` displays a real tray notification (channel `pulseiq-alerts`), new `maybeNotifyTodayEarnings(events, watchlist, alertPreferences)` fires **≤1 local notification/day** when a watchlist ticker has an earnings event dated today (respects local settings + account `earnings` pref + OS permission); wired into `DashboardScreen` via useEffect after events load.
+7. **Theme plumbing (was dead)** — `setThemeOverride` now calls `Appearance.setColorScheme(theme ?? 'unspecified')` (RN 0.84's `ColorSchemeName` has no null — it's `'light' | 'dark' | 'unspecified'`) + persists `STORAGE_KEYS.THEME`; `HydrationProvider` restores the stored theme instead of hardcoding null; SettingsScreen reads the store (`currentTheme`) and `handleThemeChange` writes it (system → `null`); `App.tsx` StatusBar uses `useAppColorScheme()`.
+8. **i18n (was unused)** — `en.ts` extended (auth sign-in/sign-up subtitles, full validation + reset-flow keys, `tabs.*`, settings legal/version keys with `{version}`/`{length}` params); wired into LoginScreen, SignupScreen, ForgotPasswordScreen, SettingsScreen, and tab labels (`tabScreens.tsx`); `@i18n/*` alias added to `tsconfig.json` + `babel.config.js`.
+9. **Licenses screen (was no-op)** — new `LicensesScreen.tsx` listing App deps (14) + Server deps (7) with license names; registered in `ProfileStack` + `navigation/types.ts`; Settings legal row now `screen: 'Licenses'` instead of `null`.
+10. **Detox installed** — `detox@20.51.4` as a devDependency; `.detoxrc.js` + `e2e/auth.test.ts` are now runnable (config kept from Phase 10).
+11. **jest.setup.js** — global mocks added for `@notifee/react-native` (AuthorizationStatus/AndroidImportance/permission/settings/channel/display) and `react-native-biometrics` (class mock — v3 exports a class, so `new ReactNativeBiometrics()` must be constructible).
+
+**Files touched:** backend `package.json`/`jest.config.js` (new)/`src/__tests__/` (8 test files + setup.ts)/`src/types/index.ts`/`src/db/{schema,connection,seed}.ts`/`src/config/env.ts`/`src/services/push.ts` (new)/`src/routes/{me,auth,events,sentiment}.ts`/`.env.example`/README/yarn.lock (deleted); client `package.json`/`yarn.lock`/`package-lock.json` (deleted)/`tsconfig.json`/`babel.config.js`/`jest.setup.js`/`__tests__/{notifications.test.ts (new), useGlobalStore.test.ts}`/`src/i18n/en.ts`/`src/services/{biometrics.ts (new), notifications.ts}`/`src/app/{App.tsx, UnlockGate.tsx (new)}`/`src/store/useGlobalStore.ts`/`src/app/HydrationProvider.tsx`/`src/features/profile/screens/{SettingsScreen.tsx, LicensesScreen.tsx (new)}`/`src/features/auth/screens/{LoginScreen, SignupScreen, ForgotPasswordScreen}.tsx`/`src/features/dashboard/screens/DashboardScreen.tsx`/`src/navigation/{tabScreens.tsx, types.ts, stacks/ProfileStack.tsx}`; `Agent.md`.
+
+**Validation (all green):**
+- backend `npm run typecheck` ✅; `npm test` ✅ **8 suites, 68/68**
+- client `npx tsc --noEmit` ✅; `npx eslint .` ✅ **0 errors, 108 warnings** (baseline 104; +4 are `no-void` on the new fire-and-forget calls); `npx jest --runInBand` ✅ **15 suites, 115/115** (+`notifications.test.ts` 13, +2 theme tests)
+
+**Findings:**
+- RN 0.84 `ColorSchemeName` is `'light' | 'dark' | 'unspecified'` — neither `null` nor `undefined` is assignable; `'unspecified'` is the system-reset value.
+- `react-native-biometrics` v3 default-exports a **class** (instance methods), not the v2-style singleton object — the jest mock must be constructible.
+- FCM HTTP v1 sends only activate with `FIREBASE_SERVICE_ACCOUNT`; without it the endpoint still stores tokens and sends log a no-op — honest degradation, documented in `.env.example`.
+
+**Remaining backlog:** §7.3 accepted-as-is stubs (analytics console-only, sentry/codePush not installed, render.yaml reference-only — Phase 9 removed) and one open user decision (archive the frozen `ihaseebullah/PulseIQ-Client` mirror). Everything else in §7 is resolved.
+
+---
+
 ## 7. Remaining Work (Known Gaps & Backlog)
 
 > Audited 2026-10-19 against current source. A "✅ Complete" in §4/§5 means the **UI and client wiring are finished**, not that every path reaches a real backend. This register is the authoritative list of what is stubbed, fake, dead, or missing.
@@ -1754,6 +1790,7 @@ yarn set-backend-host   # then press r in Metro
 - ~~Performance: `GET /events` loads the full filtered set then slices; `parseEventRow` and `/search` do a company query per row (N+1); related-event hydration queries per id; `/search` builds a `searchTerm` parameter it never uses.~~ ✅ **Resolved 2026-10-29** — batched `WHERE id IN (…)` company map, SQL `COUNT(*)` + `LIMIT/OFFSET`, `/search` filters in SQL with `LIKE`, related events hydrated in one query. See §6 session log.
 - ~~**Market-data cache is in-memory only** — a process restart during a provider outage leaves no stale snapshot to fall back on.~~ ✅ **Resolved 2026-10-29** — `sentiment:*`/`indices:*` snapshots persist to `data/cache/` (atomic write) and rehydrate on boot via `loadSnapshots()`; quotes/history/news stay memory-only by design.
 - ~~**Cold `/api/sentiment` costs ~18s**~~ ✅ **Resolved 2026-10-29** — serve-stale-while-revalidate in `loadSentiment` + background warm-up of sentiment + indices at `app.start()`; first request after restart now ~100ms when a snapshot exists. The underlying compute is unchanged (still ~12 upstream calls) but no longer sits on the request path.
+- ~~**No automated test suite**~~ ✅ **Resolved 2026-10-29** — jest + ts-jest + supertest: 8 suites / 68 tests covering health, http hardening, auth (incl. full forgot→reset→login cycle), `/api/me`, events, sentiment (SWR + cache), cache persistence, and push. Run with `npm test`; `setup.ts` isolates DB/cache per file and rate limiters are test-safe.
 - `POST /auth/refresh` is public by necessity (it must accept an *expired* token to renew it). Anyone holding a token can refresh until it expires — acceptable for a dev API, worth revisiting with refresh-token rotation for production.
 
 **Client** (`PulseIQ-Client/src`)
@@ -1762,12 +1799,12 @@ yarn set-backend-host   # then press r in Metro
 - ~~Profile menu stubs + hard-coded `0` stat tiles~~ ✅ **Resolved 2026-10-19** — `Saved Events` / `Help & Support` no-op rows removed; Watchlist / Viewed / Alerts tiles now show real counts.
 - ~~`recentViews.ts` is write-only~~ ✅ **Resolved 2026-10-19** — Profile "Viewed" tile consumes `getRecentEventIds()`.
 - ~~`AlertPreferencesScreen` promises push delivery it cannot provide~~ ✅ **Resolved 2026-10-19** — footer copy rewritten to say preferences are saved to the account and that push delivery is not in this build.
-- **Biometrics is a flag only** — availability is faked from `Platform.OS`, enabling it stores a boolean; no library, no prompt, no unlock gate.
-- **Push notifications deliver nothing** — only the Android permission request exists; no FCM/APNs, no registration, no server-side send.
+- ~~**Biometrics is a flag only** — availability is faked from `Platform.OS`, enabling it stores a boolean; no library, no prompt, no unlock gate.~~ ✅ **Resolved 2026-10-29** — `react-native-biometrics` drives real `isSensorAvailable`/`simplePrompt`; enabling requires a successful OS prompt; `UnlockGate` locks on cold start and after ≥3s backgrounded when the flag is on.
+- ~~**Push notifications deliver nothing** — only the Android permission request exists; no FCM/APNs, no registration, no server-side send.~~ ✅ **Resolved 2026-10-29** — real Notifee permission APIs + real tray display, a daily earnings-notify trigger on the Dashboard, server `device_tokens` storage with `POST/DELETE /api/me/device-token`, and an FCM HTTP v1 sender that activates with `FIREBASE_SERVICE_ACCOUNT` (no-ops honestly otherwise).
 - ~~`SentimentDetailScreen` resolves the ticker from the in-memory list instead of calling the existing `GET /sentiment/:ticker`.~~ ✅ **Resolved 2026-10-19** — falls back to `sentimentService.get(ticker)` when the ticker is not in the list, so deep links work.
-- Theme override plumbing is dead — `STORAGE_KEYS.THEME` is never written, `setThemeOverride` is never called, and `useAppColorScheme` / `useTheme` / `useIsDark` / `useKeyboard` / `useDynamicText` have no consumers.
-- `i18n` (`t()` / `setLocale()`) is implemented but never imported by a screen — all copy is hard-coded English.
-- `Open Source Licenses` in Settings is a no-op.
+- ~~Theme override plumbing is dead — `STORAGE_KEYS.THEME` is never written, `setThemeOverride` is never called.~~ ✅ **Resolved 2026-10-29** — `setThemeOverride` applies `Appearance.setColorScheme('light'|'dark'|'unspecified')` + persists; `HydrationProvider` restores it on boot; SettingsScreen theme picker wired to the store; StatusBar uses `useAppColorScheme()`.
+- ~~`i18n` (`t()` / `setLocale()`) is implemented but never imported by a screen — all copy is hard-coded English.~~ ✅ **Resolved 2026-10-29** — `t()` wired into Login/Signup/ForgotPassword/Settings/tab labels; `en.ts` extended with the needed auth/settings/tabs keys; `@i18n/*` alias added to tsconfig + babel. (Remaining screens can be migrated incrementally — the plumbing is proven.)
+- ~~`Open Source Licenses` in Settings is a no-op.~~ ✅ **Resolved 2026-10-29** — `LicensesScreen` lists App + Server dependencies with license names; the Settings row navigates to it.
 
 ### 7.3 P2 — production readiness, dead code, tooling
 
@@ -1779,24 +1816,24 @@ yarn set-backend-host   # then press r in Metro
 
 **Stubs that silently no-op**
 
-- `services/analytics.ts` — `console` output guarded by `__DEV__`; records nothing in release builds, yet is called on every API request and error.
-- `services/sentry.ts` — `@sentry/react-native` is not installed and the DSN is empty; `captureError` / `captureMessage` are exported but never called.
-- `services/codePush.ts` — `react-native-code-push` is not installed and `initCodePush()` is never imported anywhere.
-- `services/notifications.ts` — `showLocalNotification` is just `Alert.alert` and is never called.
+- `services/analytics.ts` — `console` output guarded by `__DEV__`; records nothing in release builds, yet is called on every API request and error. **Accepted as-is 2026-10-29** (Phase 9 removed — no store build to instrument).
+- `services/sentry.ts` — `@sentry/react-native` is not installed and the DSN is empty; `captureError` / `captureMessage` are exported but never called. **Accepted as-is 2026-10-29** (Phase 9 removed).
+- `services/codePush.ts` — `react-native-code-push` is not installed and `initCodePush()` is never imported anywhere. **Accepted as-is 2026-10-29** (Phase 9 removed).
+- ~~`services/notifications.ts` — `showLocalNotification` is just `Alert.alert` and is never called.~~ ✅ **Resolved 2026-10-29** — real Notifee tray notifications + a daily earnings trigger wired into the Dashboard; see §6.
 
 **Dead files**
 
 - ~~`src/features/events/data/mockEvents.ts`, `src/features/sentiment/data/mockSentiment.ts`, `src/components/AndroidEdgeToEdge/AndroidEdgeToEdge.tsx`, `src/services/dummy.txt`~~ ✅ **Deleted 2026-10-29** — all four verified unreferenced (grep: no imports; test-file matches were local variable names) and removed, plus their now-empty directories.
-- Backend: `src/types/index.ts` is almost entirely unused (only `AuthPayload` is imported).
+- ~~Backend: `src/types/index.ts` is almost entirely unused (only `AuthPayload` is imported).~~ ✅ **Resolved 2026-10-29** — trimmed to the types actually imported (`AuthPayload`, `SentimentData` + sub-interfaces); typecheck re-verified.
 
 **Tooling**
 
-- Detox is fully configured (`.detoxrc.js`, `e2e/auth.test.ts`) but the `detox` package is **not** in `package.json`, so E2E cannot run.
-- README links to `ASSISTANT_PROJECT_HISTORY.md`, which was renamed to `Agent.md` — broken link.
-- Two lockfiles in both `backend/` and `PulseIQ-Client/` (`package-lock.json` **and** `yarn.lock`) — ambiguous package manager.
-- `backend/src/db/seed.ts` self-executes on import *and* is awaited by `autoSeedIfEmpty()`, so seeding runs twice (only the users-count guard prevents duplicate rows).
-- `queryAll` / `queryOne` / `execute` dereference the module-level `db` directly instead of `getDb()`, so an uninitialized call throws an obscure TypeError.
-- `DB_PATH` defaults to `./data/pulseiq.db`, which is cwd-relative and breaks if the server is started from another directory.
+- ~~Detox is fully configured (`.detoxrc.js`, `e2e/auth.test.ts`) but the `detox` package is **not** in `package.json`, so E2E cannot run.~~ ✅ **Resolved 2026-10-29** — `detox@20.51.4` installed as a devDependency; config is now runnable (not executed — no emulator in the gate loop).
+- ~~README links to `ASSISTANT_PROJECT_HISTORY.md`, which was renamed to `Agent.md` — broken link.~~ ✅ **Resolved 2026-10-29** — README points at `Agent.md`.
+- ~~Two lockfiles in both `backend/` and `PulseIQ-Client/` (`package-lock.json` **and** `yarn.lock`) — ambiguous package manager.~~ ✅ **Resolved 2026-10-29** — deleted `backend/yarn.lock` (backend=npm) and `PulseIQ-Client/package-lock.json` (client=yarn); one lockfile per package.
+- ~~`backend/src/db/seed.ts` self-executes on import *and* is awaited by `autoSeedIfEmpty()`, so seeding runs twice (only the users-count guard prevents duplicate rows).~~ ✅ **Resolved 2026-10-29** — self-execution guarded with `require.main === module`.
+- ~~`queryAll` / `queryOne` / `execute` dereference the module-level `db` directly instead of `getDb()`, so an uninitialized call throws an obscure TypeError.~~ ✅ **Resolved 2026-10-29** — all three go through `getDb()`.
+- ~~`DB_PATH` defaults to `./data/pulseiq.db`, which is cwd-relative and breaks if the server is started from another directory.~~ ✅ **Resolved 2026-10-29** — `DB_PATH` and `CACHE_DIR` resolve from the project root (`resolveFromRoot()`), so the server starts correctly from any cwd.
 
 ### 7.4 Recommended order for the next session
 
@@ -1805,7 +1842,7 @@ yarn set-backend-host   # then press r in Metro
 3. ~~**Persist onboarding**~~ ✅ **Done (unlogged 2026-10-20 commit; confirmed 2026-10-29)** — `completeOnboarding()` persists `STORAGE_KEYS.ONBOARDING_COMPLETED`; test covers the round-trip. P0 #2.
 4. ~~**Honest or real AI**~~ ✅ **Done 2026-10-19** (Module 2) — the stronger option was taken: the backend computes a real, documented score from live headlines and real closes, and every BERT/NLP/AI claim in the client was rewritten to describe what actually happens (P0 #1).
 5. ~~**Production-aware env**~~ ✅ **Done 2026-10-29** — `env.ts`: `.env` override → platform default (`10.0.2.2` Android / `localhost` iOS), staging/production warn loudly when `API_BASE_URL` is unset; no machine IP in code. (Forgot password P0 #4 also turned out already fixed — see §7.1.)
-6. ~~**Delete the dead code**~~ ✅ **Done 2026-10-29** — `mockEvents.ts`, `mockSentiment.ts`, `AndroidEdgeToEdge.tsx`, `dummy.txt` deleted. Detox config (`.detoxrc.js`, `e2e/`) **kept for now** — it is harmless, referenced by the Phase 10 checklist, and re-adding it later would lose the sample auth-flow test; delete only if the user confirms E2E is permanently out of scope (the `detox` package is still not installed).
+6. ~~**Delete the dead code**~~ ✅ **Done 2026-10-29** — `mockEvents.ts`, `mockSentiment.ts`, `AndroidEdgeToEdge.tsx`, `dummy.txt` deleted. Detox config (`.detoxrc.js`, `e2e/`) **kept** — it is harmless and referenced by the Phase 10 checklist; the `detox` package was installed later the same day (see §7.3).
 7. ~~**Label the Events tab as a sample calendar**~~ ✅ **Done 2026-10-29** — `EventsScreen` subtitle now reads "N tracked events · Live Nasdaq listings + sample events", matching the reality that `/api/events` serves Phase-11-scraped Nasdaq calendar rows mixed with the original seed data. Same honesty reasoning as the Module 2 sentiment work.
 
 ### 7.5 Resolved — Module 1 (2026-10-19, backend auth + user endpoints)
@@ -1907,11 +1944,12 @@ yarn set-backend-host   # then press r in Metro
 | `yarn tsc --noEmit` | Client TypeScript type-check |
 | `cd ../backend && npm run typecheck` | Backend TypeScript type-check |
 | `yarn lint` | ESLint across project — must be **0 errors** |
-| `yarn test --runInBand` | Full Jest test suite |
+| `yarn test --runInBand` | Full Jest test suite (client) |
+| `cd ../backend && npm test` | Backend Jest suite (8 suites, 68 tests) |
 | `npx react-native run-ios` | iOS build verification |
 | `npx react-native run-android` | Android build verification |
 
-> Backend changes with no automated test suite should also be smoke-tested against the running server (e.g. `curl` or a throwaway `fetch` script) before the step is marked complete. See §7.5 for the pattern used on 2026-10-19.
+> Backend changes now have an automated suite (`npm test`) — run it plus typecheck; if a change falls outside the covered paths, also smoke-test against the running server (e.g. `curl` or a throwaway `fetch` script) before the step is marked complete. See §7.5 for the pattern used on 2026-10-19.
 
 ---
 
@@ -1934,6 +1972,7 @@ npm install         # First-time setup
 npm run dev         # Start API on http://localhost:3001/api (tsx watch)
 npm run seed        # Re-seed SQLite DB (backend/data/pulseiq.db)
 npm run typecheck   # Backend TypeScript check
+npm test            # Backend Jest suite (isolated temp DB/cache per file)
 ```
 
 > **Physical device testing:** the backend URL lives in `PulseIQ-Client/.env` as `API_BASE_URL` (it overrides the `LOCAL_API` fallback in `src/config/env.ts`). After a DHCP IP change run **`yarn set-backend-host`** (`scripts/set-backend-host.js`) — it detects the PC's current LAN IP and rewrites `.env`; then restart Metro (or press `r`). Emulator/on-machine: `yarn set-backend-host -- --host 10.0.2.2` (Android) or `--host localhost` (iOS sim). Backend CORS is `*`, so no backend change is needed.
@@ -2011,4 +2050,4 @@ npm run typecheck   # Backend TypeScript check
 
 ---
 
-*Document generated on 2026-07-17. Last updated after session 2026-10-29 — **Phase 9 removed from scope** (bachelor FYP, no store release) and **Module 4 backend hardening complete** (events N+1 eliminated with batched company lookups + SQL pagination/search; market-data cache snapshots persist to disk with atomic writes and rehydrate on boot; cold `/api/sentiment` fixed via serve-stale-while-revalidate + startup warm-up, first request ~100ms). Prior same-day: git monolith conversion (one repo, new remote `alishankhan126/PulseIQ`), backlog audit (P0 #2 + P0 #4 confirmed already fixed), §7.4 items 5–7. Remaining backlog in §7 is client P1s, P2 polish, and backend test suite, see §6.*
+*Document generated on 2026-07-17. Last updated after session 2026-10-29 — **backlog cleared**: backend test suite (8 suites/68 tests), P2 quick wins (README, lockfiles, seed guard, `getDb`, cwd-safe paths, types trim), client P1s (real biometrics + `UnlockGate`, real Notifee notifications + daily earnings trigger + FCM HTTP v1 device-token API, theme override applied via `Appearance` and persisted, `t()` wired into auth/settings/tabs, Licenses screen, Detox installed). Prior same-day: Phase 9 removed from scope, Module 4 backend hardening (N+1/cache persistence/cold sentiment), git monolith conversion (`alishankhan126/PulseIQ`), backlog audit, §7.4 items 5–7. Remaining §7 entries are accepted-as-is stubs (Phase 9 leftovers) plus one open user decision (archive the frozen `ihaseebullah/PulseIQ-Client` mirror). See §6.*

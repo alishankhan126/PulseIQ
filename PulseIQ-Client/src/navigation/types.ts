@@ -45,6 +45,7 @@ export type ProfileStackParamList = {
   AlertPreferences: undefined;
   PrivacyPolicy: undefined;
   TermsOfService: undefined;
+  Licenses: undefined;
 };
 
 export type RootStackNavigationProp = NativeStackNavigationProp<RootStackParamList>;

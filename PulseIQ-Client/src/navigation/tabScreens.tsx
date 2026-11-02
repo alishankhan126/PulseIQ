@@ -4,6 +4,7 @@ import { DashboardStack } from './stacks/DashboardStack';
 import { EventsStack } from './stacks/EventsStack';
 import { SentimentStack } from './stacks/SentimentStack';
 import { ProfileStack } from './stacks/ProfileStack';
+import { t } from '@i18n/index';
 
 export type TabScreenConfig = {
   name: keyof MainTabParamList;
@@ -18,7 +19,7 @@ export const TAB_SCREENS: TabScreenConfig[] = [
   {
     name: 'DashboardTab',
     component: DashboardStack,
-    label: 'Pulse',
+    label: t('tabs.pulse'),
     ionicon: 'stats-chart',
     sfSymbol: 'chart.bar',
     sfSymbolFocused: 'chart.bar.fill',
@@ -26,7 +27,7 @@ export const TAB_SCREENS: TabScreenConfig[] = [
   {
     name: 'EventsTab',
     component: EventsStack,
-    label: 'Events',
+    label: t('tabs.events'),
     ionicon: 'calendar',
     sfSymbol: 'calendar',
     sfSymbolFocused: 'calendar',
@@ -34,7 +35,7 @@ export const TAB_SCREENS: TabScreenConfig[] = [
   {
     name: 'SentimentTab',
     component: SentimentStack,
-    label: 'Sentiment',
+    label: t('tabs.sentiment'),
     ionicon: 'pulse',
     sfSymbol: 'waveform.path.ecg',
     sfSymbolFocused: 'waveform.path.ecg',
@@ -42,7 +43,7 @@ export const TAB_SCREENS: TabScreenConfig[] = [
   {
     name: 'ProfileTab',
     component: ProfileStack,
-    label: 'Account',
+    label: t('tabs.account'),
     ionicon: 'person-circle',
     sfSymbol: 'person.circle',
     sfSymbolFocused: 'person.circle.fill',

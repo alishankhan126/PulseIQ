@@ -31,6 +31,7 @@ module.exports = {
           '@services': './src/services',
           '@utils': './src/utils',
           '@config': './src/config',
+          '@i18n': './src/i18n',
           '@types': './src/types',
           '@assets': './src/assets',
         },

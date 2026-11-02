@@ -16,9 +16,10 @@ export const HydrationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const load = async () => {
       await restoreAuth();
       setHydrated();
+      const storedTheme = await loadItem<'light' | 'dark' | null>(STORAGE_KEYS.THEME);
       hydrateGlobal({
         hasCompletedOnboarding: Boolean(await loadItem<boolean>(STORAGE_KEYS.ONBOARDING_COMPLETED)),
-        themeOverride: null,
+        themeOverride: storedTheme ?? null,
       });
       setReady(true);
     };

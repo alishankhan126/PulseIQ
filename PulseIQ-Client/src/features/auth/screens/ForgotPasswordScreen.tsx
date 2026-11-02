@@ -7,6 +7,7 @@ import { Input } from '@components/Input';
 import { ForgotPasswordScreenProps } from '@navigation/types';
 import { authService } from '@services/data';
 import { isValidEmail, isValidPassword } from '@utils/validators';
+import { t } from '@i18n/index';
 
 const CODE_LENGTH = 6;
 
@@ -24,7 +25,7 @@ export const ForgotPasswordScreen = ({ navigation }: ForgotPasswordScreenProps) 
 
   const handleRequestCode = async () => {
     if (!isValidEmail(email)) {
-      setError('Enter a valid email address');
+      setError(t('auth.invalidEmail'));
       return;
     }
     setLoading(true);
@@ -49,7 +50,7 @@ export const ForgotPasswordScreen = ({ navigation }: ForgotPasswordScreenProps) 
       return;
     }
     if (!isValidPassword(password)) {
-      setError('Password must be at least 8 characters');
+      setError(t('auth.invalidPassword'));
       return;
     }
     if (password !== confirmPassword) {
@@ -91,17 +92,17 @@ export const ForgotPasswordScreen = ({ navigation }: ForgotPasswordScreenProps) 
               <Ionicons name={step === 'request' ? 'mail-outline' : 'key-outline'} size={22} color="#6366F1" />
             </View>
             <Text className="text-2xl font-bold text-zinc-900 dark:text-zinc-50 mb-1">
-              {step === 'request' ? 'Reset password' : 'Enter reset code'}
+              {step === 'request' ? t('auth.resetPasswordTitle') : t('auth.enterResetCodeTitle')}
             </Text>
             <Text className="text-sm text-zinc-500 dark:text-zinc-400 mb-8">
               {step === 'request'
-                ? "Enter your email and we'll send you a reset code."
+                ? t('auth.requestCodeSubtitle')
                 : `Enter the ${CODE_LENGTH}-digit code we issued for ${email}, then choose a new password.`}
             </Text>
 
             {step === 'request' ? (
               <Input
-                label="Email"
+                label={t('auth.email')}
                 placeholder="you@example.com"
                 keyboardType="email-address"
                 leftIcon="mail-outline"
@@ -124,7 +125,7 @@ export const ForgotPasswordScreen = ({ navigation }: ForgotPasswordScreenProps) 
                 )}
 
                 <Input
-                  label={`Reset code (${CODE_LENGTH} digits)`}
+                  label={t('auth.resetCodeLabel', { length: CODE_LENGTH })}
                   placeholder="123456"
                   keyboardType="number-pad"
                   leftIcon="shield-checkmark-outline"
@@ -134,7 +135,7 @@ export const ForgotPasswordScreen = ({ navigation }: ForgotPasswordScreenProps) 
                   maxLength={CODE_LENGTH}
                 />
                 <Input
-                  label="New password"
+                  label={t('auth.newPassword')}
                   placeholder="At least 8 characters"
                   leftIcon="lock-closed-outline"
                   secureTextEntry
@@ -143,7 +144,7 @@ export const ForgotPasswordScreen = ({ navigation }: ForgotPasswordScreenProps) 
                   autoCapitalize="none"
                 />
                 <Input
-                  label="Confirm new password"
+                  label={t('auth.confirmPassword')}
                   placeholder="Repeat the new password"
                   leftIcon="lock-closed-outline"
                   secureTextEntry
@@ -155,7 +156,7 @@ export const ForgotPasswordScreen = ({ navigation }: ForgotPasswordScreenProps) 
             )}
 
             <Button
-              title={step === 'request' ? 'Send Reset Code' : 'Reset Password'}
+              title={step === 'request' ? t('auth.sendResetCode') : t('auth.resetPasswordButton')}
               fullWidth
               size="lg"
               loading={loading}
@@ -163,7 +164,7 @@ export const ForgotPasswordScreen = ({ navigation }: ForgotPasswordScreenProps) 
               className="mt-6"
             />
             <Button
-              title={step === 'request' ? 'Back to Sign In' : 'Use a different email'}
+              title={step === 'request' ? t('auth.backToSignIn') : t('auth.useDifferentEmail')}
               variant="ghost"
               fullWidth
               size="md"

@@ -9,6 +9,7 @@ import { Input } from '@components/Input';
 import { SignupScreenProps } from '@navigation/types';
 import { useAuthStore } from '@features/auth/store/useAuthStore';
 import { isValidEmail, isValidName, isValidPassword } from '@utils/validators';
+import { t } from '@i18n/index';
 
 export const SignupScreen = ({ navigation }: SignupScreenProps) => {
   const signup = useAuthStore(state => state.signup);
@@ -22,9 +23,9 @@ export const SignupScreen = ({ navigation }: SignupScreenProps) => {
 
   const validate = () => {
     const next: Partial<typeof form> = {};
-    if (!isValidName(form.name)) next.name = 'Name must be at least 2 characters';
-    if (!isValidEmail(form.email)) next.email = 'Enter a valid email address';
-    if (!isValidPassword(form.password)) next.password = 'Password must be at least 8 characters';
+    if (!isValidName(form.name)) next.name = t('auth.invalidName');
+    if (!isValidEmail(form.email)) next.email = t('auth.invalidEmail');
+    if (!isValidPassword(form.password)) next.password = t('auth.invalidPassword');
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -35,7 +36,7 @@ export const SignupScreen = ({ navigation }: SignupScreenProps) => {
       await signup(form.name, form.email, form.password);
       navigation.getParent()?.goBack();
     } catch (error) {
-      Alert.alert('Signup Failed', String(error ?? 'Something went wrong. Please try again.'));
+      Alert.alert(t('auth.signupFailed'), String(error ?? 'Something went wrong. Please try again.'));
     }
   };
 
@@ -60,13 +61,13 @@ export const SignupScreen = ({ navigation }: SignupScreenProps) => {
             <View className="w-12 h-12 rounded-2xl bg-primary-50 dark:bg-indigo-950 items-center justify-center mb-5">
               <Ionicons name="flash-outline" size={22} color="#6366F1" />
             </View>
-            <Text className="text-2xl font-bold text-zinc-900 dark:text-zinc-50 mb-1">Create account</Text>
-            <Text className="text-sm text-zinc-500 dark:text-zinc-400">Start tracking financial events today</Text>
+            <Text className="text-2xl font-bold text-zinc-900 dark:text-zinc-50 mb-1">{t('auth.createAccount')}</Text>
+            <Text className="text-sm text-zinc-500 dark:text-zinc-400">{t('auth.signupSubtitle')}</Text>
           </View>
 
           <View className="gap-4">
             <Input
-              label="Full Name"
+              label={t('auth.fullName')}
               placeholder="Your name"
               leftIcon="person-outline"
               value={form.name}
@@ -75,7 +76,7 @@ export const SignupScreen = ({ navigation }: SignupScreenProps) => {
               autoComplete="name"
             />
             <Input
-              label="Email"
+              label={t('auth.email')}
               placeholder="you@example.com"
               keyboardType="email-address"
               leftIcon="mail-outline"
@@ -86,7 +87,7 @@ export const SignupScreen = ({ navigation }: SignupScreenProps) => {
               autoCapitalize="none"
             />
             <Input
-              label="Password"
+              label={t('auth.password')}
               placeholder="Min. 8 characters"
               leftIcon="lock-closed-outline"
               value={form.password}
@@ -107,9 +108,9 @@ export const SignupScreen = ({ navigation }: SignupScreenProps) => {
         </AppScrollList>
 
         <View className="flex-row justify-center items-center pb-8 gap-1">
-          <Text className="text-sm text-zinc-500 dark:text-zinc-400">Already have an account?</Text>
+          <Text className="text-sm text-zinc-500 dark:text-zinc-400">{t('auth.hasAccount')}</Text>
           <PressableScale onPress={() => navigation.navigate('Login')}>
-            <Text className="text-sm font-semibold text-primary-500"> Sign In</Text>
+            <Text className="text-sm font-semibold text-primary-500"> {t('auth.signIn')}</Text>
           </PressableScale>
         </View>
       </KeyboardAvoidingView>

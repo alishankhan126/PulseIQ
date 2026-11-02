@@ -8,6 +8,7 @@ import {
   toUserResponse,
   updateUserColumns,
 } from '../db/users';
+import { execute } from '../db/connection';
 
 const router = Router();
 
@@ -145,6 +146,46 @@ router.patch('/alert-preferences', (req: Request, res: Response) => {
 
   updateUserColumns(row.id, { alert_preferences: JSON.stringify(alertPreferences) });
   res.json({ alertPreferences });
+});
+
+// --- Push device-token registration -----------------------------------------
+// Registration is always available; actual delivery requires
+// FIREBASE_SERVICE_ACCOUNT on the server (see services/push.ts).
+
+router.post('/device-token', (req: Request, res: Response) => {
+  const row = loadUser(req, res);
+  if (!row) return;
+
+  const { token, platform } = (req.body ?? {}) as { token?: unknown; platform?: unknown };
+  if (typeof token !== 'string' || token.trim().length === 0) {
+    res.status(400).json({ message: 'Token is required' });
+    return;
+  }
+
+  const normalized = token.trim();
+  const normalizedPlatform = platform === 'ios' ? 'ios' : 'android';
+
+  execute(
+    `INSERT INTO device_tokens (token, user_id, platform) VALUES (?, ?, ?)
+     ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, platform = excluded.platform`,
+    [normalized, row.id, normalizedPlatform],
+  );
+
+  res.status(201).json({ registered: true, token: normalized, platform: normalizedPlatform });
+});
+
+router.delete('/device-token/:token', (req: Request, res: Response) => {
+  const row = loadUser(req, res);
+  if (!row) return;
+
+  const token = String(req.params.token ?? '').trim();
+  if (!token) {
+    res.status(400).json({ message: 'Token is required' });
+    return;
+  }
+
+  execute('DELETE FROM device_tokens WHERE token = ? AND user_id = ?', [token, row.id]);
+  res.json({ removed: true });
 });
 
 export default router;

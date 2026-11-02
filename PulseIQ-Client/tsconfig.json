@@ -13,6 +13,7 @@
       "@services/*": ["./src/services/*"],
       "@utils/*": ["./src/utils/*"],
       "@config/*": ["./src/config/*"],
+      "@i18n/*": ["./src/i18n/*"],
       "@types/*": ["./src/types/*"],
       "@assets/*": ["./src/assets/*"],
       "@env": ["./src/types/env.d.ts"]

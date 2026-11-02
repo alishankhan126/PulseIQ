@@ -11,6 +11,7 @@ import { useAuthStore } from '@features/auth/store/useAuthStore';
 import { useEventsStore } from '@features/events/store/useEventsStore';
 import { useSentimentStore } from '@features/sentiment/store/useSentimentStore';
 import { useMarketIndicesStore } from '@features/market/store/useMarketIndicesStore';
+import { maybeNotifyTodayEarnings } from '@services/notifications';
 import { getDashboardPulseStats, getWatchlistSentiment, getTopSentiments, getTrendingHeadlines } from '@features/dashboard/data/dashboardSelectors';
 import {
   DashboardHeader,
@@ -65,6 +66,14 @@ export const DashboardScreen = ({ navigation }: DashboardScreenProps) => {
     loadSentiment();
     loadMarketIndices();
   }, [loadEvents, loadSentiment, loadMarketIndices]);
+
+  // Real local notification: at most one per day when a watchlist ticker has
+  // an earnings event dated today (respects local + account alert settings).
+  const alertPreferences = useAuthStore(state => state.user?.alertPreferences);
+  useEffect(() => {
+    if (events.length === 0) return;
+    void maybeNotifyTodayEarnings(events, user?.watchlist ?? [], alertPreferences);
+  }, [events, user?.watchlist, alertPreferences]);
 
   const stats = getDashboardPulseStats(events, sentiment);
   const upcoming = events.filter(event => event.status === 'upcoming').slice(0, 3);

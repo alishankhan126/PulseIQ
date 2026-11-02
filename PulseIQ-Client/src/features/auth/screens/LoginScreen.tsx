@@ -9,6 +9,7 @@ import { Input } from '@components/Input';
 import { LoginScreenProps } from '@navigation/types';
 import { useAuthStore } from '@features/auth/store/useAuthStore';
 import { isValidEmail, isValidPassword } from '@utils/validators';
+import { t } from '@i18n/index';
 
 export const LoginScreen = ({ navigation }: LoginScreenProps) => {
   const login = useAuthStore(state => state.login);
@@ -20,8 +21,8 @@ export const LoginScreen = ({ navigation }: LoginScreenProps) => {
 
   const validate = () => {
     const next: typeof errors = {};
-    if (!isValidEmail(email)) next.email = 'Enter a valid email address';
-    if (!isValidPassword(password)) next.password = 'Password must be at least 8 characters';
+    if (!isValidEmail(email)) next.email = t('auth.invalidEmail');
+    if (!isValidPassword(password)) next.password = t('auth.invalidPassword');
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -32,7 +33,7 @@ export const LoginScreen = ({ navigation }: LoginScreenProps) => {
       await login(email, password);
       navigation.getParent()?.goBack();
     } catch (error) {
-      Alert.alert('Login Failed', String(error ?? 'Invalid credentials. Please try again.'));
+      Alert.alert(t('auth.loginFailed'), String(error ?? 'Invalid credentials. Please try again.'));
     }
   };
 
@@ -59,13 +60,13 @@ export const LoginScreen = ({ navigation }: LoginScreenProps) => {
             <View className="w-12 h-12 rounded-2xl bg-primary-50 dark:bg-indigo-950 items-center justify-center mb-5">
               <Ionicons name="person-outline" size={22} color="#6366F1" />
             </View>
-            <Text className="text-2xl font-bold text-zinc-900 dark:text-zinc-50 mb-1">Welcome back</Text>
-            <Text className="text-sm text-zinc-500 dark:text-zinc-400">Sign in to your PulseIQ account</Text>
+            <Text className="text-2xl font-bold text-zinc-900 dark:text-zinc-50 mb-1">{t('auth.welcomeBack')}</Text>
+            <Text className="text-sm text-zinc-500 dark:text-zinc-400">{t('auth.signInSubtitle')}</Text>
           </View>
 
           <View className="gap-4">
             <Input
-              label="Email"
+              label={t('auth.email')}
               placeholder="you@example.com"
               keyboardType="email-address"
               leftIcon="mail-outline"
@@ -76,7 +77,7 @@ export const LoginScreen = ({ navigation }: LoginScreenProps) => {
               autoCapitalize="none"
             />
             <Input
-              label="Password"
+              label={t('auth.password')}
               placeholder="••••••••"
               leftIcon="lock-closed-outline"
               value={password}
@@ -84,19 +85,19 @@ export const LoginScreen = ({ navigation }: LoginScreenProps) => {
               error={errors.password}
               secureTextEntry
             />
-            <PressableScale className="self-end" onPress={() => navigation.navigate('ForgotPassword')} accessibilityRole="link" accessibilityLabel="Forgot password">
-              <Text className="text-sm text-primary-500 font-medium">Forgot password?</Text>
+            <PressableScale className="self-end" onPress={() => navigation.navigate('ForgotPassword')} accessibilityRole="link" accessibilityLabel={t('auth.forgotPassword')}>
+              <Text className="text-sm text-primary-500 font-medium">{t('auth.forgotPassword')}</Text>
             </PressableScale>
           </View>
 
-          <Button title="Sign In" fullWidth size="lg" loading={loading} onPress={handleLogin} className="mt-8" />
+          <Button title={t('auth.signIn')} fullWidth size="lg" loading={loading} onPress={handleLogin} className="mt-8" />
           {authError ? <Text className="text-sm text-red-500 mt-3">{authError}</Text> : null}
         </AppScrollList>
 
         <View className="flex-row justify-center items-center pb-8 gap-1">
-          <Text className="text-sm text-zinc-500 dark:text-zinc-400">Don't have an account?</Text>
-          <PressableScale onPress={() => navigation.navigate('Signup')} accessibilityRole="link" accessibilityLabel="Sign Up">
-            <Text className="text-sm font-semibold text-primary-500"> Sign Up</Text>
+          <Text className="text-sm text-zinc-500 dark:text-zinc-400">{t('auth.noAccount')}</Text>
+          <PressableScale onPress={() => navigation.navigate('Signup')} accessibilityRole="link" accessibilityLabel={t('auth.signUp')}>
+            <Text className="text-sm font-semibold text-primary-500"> {t('auth.signUp')}</Text>
           </PressableScale>
         </View>
       </KeyboardAvoidingView>
