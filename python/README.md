@@ -51,13 +51,24 @@ and scheduler:
 | `sync_events`      | every 6 hours   |
 | `sync_leadership`  | every 4 hours   |
 | `sync_news`        | every 15 min    |
+| `score_sentiment`  | every 15 min    |
 | `sync_prices`      | hourly          |
 | `sync_profiles`    | weekly          |
+
+`sync_profiles` enriches existing companies from SEC EDGAR's free submissions
+metadata (CIK, legal name, SIC, SIC description, and exchange). It only updates
+registered tickers, preserves curated descriptions, and leaves the current
+sector unchanged when an SIC description cannot be mapped confidently.
 
 ## Storage (local, for dedupe + run history)
 
 `data/scraper.db` (SQLite, WAL) tracks ingested news items and price bars so
 repeated runs are idempotent, plus a `job_runs` table for `run.py status`.
+
+`score_sentiment` runs the locally cached `ProsusAI/finbert` model on fresh
+headlines. The first scoring run downloads the model from Hugging Face; inference
+then runs locally on CPU without an API key. Model-load or scoring errors are
+recorded as failed jobs, and unscored headlines remain available for retry.
 
 ## Layout
 
@@ -71,7 +82,7 @@ python/
 │   ├── signals.py      # headline classifier (leadership / M&A keywords)
 │   ├── store.py        # local SQLite dedupe + job_runs
 │   ├── outbox.py       # atomic JSON handoff to the backend
-│   ├── jobs/           # job registry (@job) + sync_events / sync_news / sync_prices / sync_leadership
+│   ├── jobs/           # job registry (@job), sync jobs, and score_sentiment
 │   ├── sources/        # Nasdaq calendars, RSS feeds, Yahoo v8 charts, SEC EDGAR
 │   ├── runner.py       # run a job + record the run
 │   ├── scheduler.py    # APScheduler loop (cadences, startup stagger, health)
@@ -95,8 +106,9 @@ python/
 - Per-host request throttle (`REQUEST_DELAY_SEC`, default 1s)
 - Exponential backoff on 429/5xx/transport errors (max `MAX_RETRIES`)
 - Raw-response caching for heavy pages (`RAW_CACHE_TTL_SEC`)
-- Descriptive `User-Agent`; **set a real contact address in `.env` before
-  hitting SEC EDGAR** (their fair-access policy requires one).
+- SEC EDGAR data is free and requires no API key. Its fair-access policy does
+  require a real contact in `SEC_USER_AGENT`; set one in `.env` before running
+  SEC-backed jobs. This is identification, not a paid-service credential.
 
 ## Phase status
 
@@ -106,3 +118,5 @@ python/
 - [x] Phase 4 — prices (Yahoo v8 chart daily bars → outbox/prices.json → backend `price_bars` → merged `/api/market/history/:ticker`, verified 2026-10-27; yfinance rejected — v7/v10 quote endpoints 401 without a crumb)
 - [x] Phase 5 — leadership / mergers (SEC EDGAR 8-K item 5.02 + headline signals → outbox/leadership.json → backend events upsert → `/api/events?type=leadership`, verified 2026-10-27)
 - [x] Phase 6 — APScheduler long-running process + docs (verified 2026-10-27: staggered startup, live 15-min re-fire, rotating-file logs, health staleness warnings, clean Ctrl+C)
+- [x] SEC company profiles — weekly SEC metadata sync → `profiles` outbox → update-only backend importer; registered as the sixth scheduled job (mock-verified 2026-11-02)
+- [x] Phase 12 — FinBERT sentiment (local model → `news_sentiment` outbox → backend `news_items` → model-aware composite with keyword fallback; verified 2026-11-02)

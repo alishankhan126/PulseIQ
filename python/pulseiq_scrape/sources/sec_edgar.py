@@ -35,9 +35,11 @@ ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/{doc}"
 _TICKERS_TTL_SEC = 24 * 3600  # company map changes rarely
 _SUBMISSIONS_TTL_SEC = 3600  # filing lists turn over hourly
 _DOCUMENT_TTL_SEC = 24 * 3600  # filed documents never change
+_PROFILE_TTL_SEC = 7 * 24 * 3600  # company identity metadata changes infrequently
 
 _TAG_RE = re.compile(r"<[^>]+>")
 _WS_RE = re.compile(r"\s+")
+_CONTACT_EMAIL_RE = re.compile(r"[\w.+-]+@([\w.-]+\.[A-Za-z]{2,})")
 _ITEM_502_RE = re.compile(r"item\s*5\.02", re.I)
 # The section header ("Item 5.02 Departure of Directors or Principal
 # Officers; Election of Directors; Appointment of Principal Officers.") ends
@@ -46,8 +48,25 @@ _ITEM_502_RE = re.compile(r"item\s*5\.02", re.I)
 _HEADER_LOOKAHEAD = 160
 
 
+def _require_sec_user_agent() -> None:
+    """Prevent SEC requests with the repository's example contact address."""
+    user_agent = config.SEC_USER_AGENT.strip()
+    match = _CONTACT_EMAIL_RE.search(user_agent)
+    domain = match.group(1).lower() if match else ""
+    if (
+        not user_agent.lower().startswith("pulseiq")
+        or not match
+        or domain in {"example.com", "example.org", "example.net"}
+    ):
+        raise RuntimeError(
+            "SEC_USER_AGENT must identify PulseIQ and include a real contact email. "
+            "Set it in python/.env before requesting SEC EDGAR data."
+        )
+
+
 def fetch_ticker_ciks(http: PoliteHttp | None = None) -> dict[str, int]:
     """``{TICKER: CIK}`` for every SEC-registered company (cached 24h)."""
+    _require_sec_user_agent()
     own = http is None
     client = http or PoliteHttp(user_agent=config.SEC_USER_AGENT)
     try:
@@ -72,8 +91,39 @@ def fetch_ticker_ciks(http: PoliteHttp | None = None) -> dict[str, int]:
             client.close()
 
 
+def fetch_company_profile(http: PoliteHttp, cik: int) -> dict[str, Any]:
+    """Fetch SEC identity metadata for one company, cached for one week."""
+    _require_sec_user_agent()
+    payload = http.get_json(
+        SUBMISSIONS_URL.format(cik=cik),
+        cache=True,
+        cache_ttl_sec=_PROFILE_TTL_SEC,
+        cache_key=f"sec_profile_{cik}",
+    )
+    if not isinstance(payload, dict):
+        raise ValueError(f"SEC profile response for CIK {cik} was not an object")
+
+    exchanges = payload.get("exchanges")
+    exchange = next(
+        (str(value).strip() for value in exchanges if str(value).strip()),
+        "",
+    ) if isinstance(exchanges, list) else ""
+    name = str(payload.get("name") or "").strip()
+    if not name:
+        raise ValueError(f"SEC profile response for CIK {cik} has no company name")
+
+    return {
+        "cik": cik,
+        "name": name,
+        "sic": str(payload.get("sic") or "").strip(),
+        "sic_description": str(payload.get("sicDescription") or "").strip(),
+        "exchange": exchange,
+    }
+
+
 def fetch_recent_filings(http: PoliteHttp, cik: int) -> list[dict[str, Any]]:
     """Flattened recent-filing rows (cached 1h). Never raises on shape drift."""
+    _require_sec_user_agent()
     payload = http.get_json(
         SUBMISSIONS_URL.format(cik=cik),
         cache=True,
@@ -142,6 +192,7 @@ def fetch_item_502_snippet(
     http: PoliteHttp, cik: int, accession: str, primary_document: str
 ) -> str:
     """Fetch the filing document and extract the Item 5.02 body (cached 24h)."""
+    _require_sec_user_agent()
     if not primary_document:
         return ""
     url = filing_url(cik, accession, primary_document)

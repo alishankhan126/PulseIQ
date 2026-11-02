@@ -16,6 +16,7 @@ export interface SentimentHeadline {
   source: string;
   sentiment: 'positive' | 'neutral' | 'negative';
   date: string;
+  engine?: 'finbert' | 'keyword';
 }
 
 export interface SentimentHistoryPoint {

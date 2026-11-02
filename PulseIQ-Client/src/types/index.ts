@@ -48,6 +48,10 @@ export interface Company {
   sector: Sector;
   exchange: Exchange;
   description?: string;
+  cik?: number;
+  sic?: string;
+  sicDescription?: string;
+  profileUpdatedAt?: string;
 }
 
 export interface FinancialEvent {
@@ -138,6 +142,7 @@ export interface SentimentHeadline {
   source: string;
   sentiment: 'positive' | 'neutral' | 'negative';
   date: string;
+  engine?: 'finbert' | 'keyword';
 }
 
 export interface MarketIndex {

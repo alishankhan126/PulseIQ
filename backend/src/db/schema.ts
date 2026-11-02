@@ -77,6 +77,51 @@ const LEGACY_COLUMNS: { table: string; column: string; ddl: string }[] = [
     column: 'change_percent',
     ddl: 'change_percent REAL NOT NULL DEFAULT 0',
   },
+  {
+    table: 'news_items',
+    column: 'sentiment_label',
+    ddl: 'sentiment_label TEXT',
+  },
+  {
+    table: 'news_items',
+    column: 'sentiment_score',
+    ddl: 'sentiment_score REAL',
+  },
+  {
+    table: 'news_items',
+    column: 'sentiment_confidence',
+    ddl: 'sentiment_confidence REAL',
+  },
+  {
+    table: 'news_items',
+    column: 'sentiment_model',
+    ddl: 'sentiment_model TEXT',
+  },
+  {
+    table: 'news_items',
+    column: 'scored_at',
+    ddl: 'scored_at TEXT',
+  },
+  {
+    table: 'companies',
+    column: 'cik',
+    ddl: 'cik INTEGER',
+  },
+  {
+    table: 'companies',
+    column: 'sic',
+    ddl: 'sic TEXT',
+  },
+  {
+    table: 'companies',
+    column: 'sic_description',
+    ddl: 'sic_description TEXT',
+  },
+  {
+    table: 'companies',
+    column: 'profile_updated_at',
+    ddl: 'profile_updated_at TEXT',
+  },
 ];
 
 function getColumns(db: SqlJsDatabase, table: string): Set<string> {
@@ -130,7 +175,11 @@ export function createTables() {
       ticker TEXT UNIQUE NOT NULL,
       sector TEXT NOT NULL,
       exchange TEXT NOT NULL,
-      description TEXT
+      description TEXT,
+      cik INTEGER,
+      sic TEXT,
+      sic_description TEXT,
+      profile_updated_at TEXT
     )
   `);
 
@@ -191,7 +240,12 @@ export function createTables() {
       source TEXT NOT NULL DEFAULT '',
       published_at TEXT NOT NULL,
       scraped_at TEXT NOT NULL,
-      summary TEXT NOT NULL DEFAULT ''
+      summary TEXT NOT NULL DEFAULT '',
+      sentiment_label TEXT,
+      sentiment_score REAL,
+      sentiment_confidence REAL,
+      sentiment_model TEXT,
+      scored_at TEXT
     )
   `);
   db.run(`

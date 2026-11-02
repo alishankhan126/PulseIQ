@@ -16,6 +16,7 @@ def tmp_raw_cache(tmp_path, monkeypatch) -> Iterator[None]:
     test's tmp dir — no writes to the real python/data/raw, no cross-test
     cache contamination between mock payloads."""
     monkeypatch.setattr(config, "RAW_CACHE_DIR", tmp_path / "raw")
+    monkeypatch.setattr(config, "SEC_USER_AGENT", "PulseIQ automated tests qa@pulseiq.org")
     yield
 
 

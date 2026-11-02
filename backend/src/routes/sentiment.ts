@@ -65,7 +65,10 @@ export async function loadSentiment(): Promise<SentimentData[]> {
 router.get('/', async (_req: Request, res: Response) => {
   try {
     const sentiment = await loadSentiment();
-    res.json({ sentiment, source: 'live-news-and-price-composite', asOf: new Date().toISOString() });
+    const source = sentiment.some(row => row.headlines.some(headline => headline.engine === 'finbert'))
+      ? 'finbert-news-price-composite'
+      : 'live-news-and-price-composite';
+    res.json({ sentiment, source, asOf: new Date().toISOString() });
   } catch (err) {
     console.error('[Sentiment] List error:', err);
     res.status(502).json({ message: 'Failed to compute sentiment from live market data' });

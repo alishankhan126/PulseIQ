@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 
 from pulseiq_scrape.http import PoliteHttp
 from pulseiq_scrape.sources import sec_edgar
@@ -52,6 +53,26 @@ def test_fetch_ticker_ciks_non_dict_payload_returns_empty(tmp_outbox):
     client.close()
 
 
+def test_sec_requests_require_non_placeholder_contact_before_network(tmp_outbox, monkeypatch):
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(200, json=TICKERS_JSON)
+
+    monkeypatch.setattr(
+        sec_edgar.config,
+        "SEC_USER_AGENT",
+        "PulseIQ FYP Student pulseiq.student@example.com",
+    )
+    client = _client(handler)
+    with pytest.raises(RuntimeError, match="real contact email"):
+        sec_edgar.fetch_ticker_ciks(client)
+    client.close()
+
+    assert calls == []
+
+
 def test_fetch_ticker_ciks_uses_cache_on_second_call(tmp_outbox):
     calls: list[str] = []
 
@@ -66,6 +87,41 @@ def test_fetch_ticker_ciks_uses_cache_on_second_call(tmp_outbox):
 
     assert first == second
     assert len(calls) == 1  # 24h cache serves the repeat
+
+
+def test_fetch_company_profile_parses_identity_metadata(tmp_outbox):
+    payload = {
+        "name": "Example Corp.",
+        "sic": "3571",
+        "sicDescription": "Electronic Computers",
+        "exchanges": ["Nasdaq"],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "/submissions/CIK0000320193.json" in str(request.url)
+        return httpx.Response(200, json=payload)
+
+    client = _client(handler)
+    profile = sec_edgar.fetch_company_profile(client, 320193)
+    client.close()
+
+    assert profile == {
+        "cik": 320193,
+        "name": "Example Corp.",
+        "sic": "3571",
+        "sic_description": "Electronic Computers",
+        "exchange": "Nasdaq",
+    }
+
+
+def test_fetch_company_profile_rejects_payload_without_company_name(tmp_outbox):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"sic": "3571"})
+
+    client = _client(handler)
+    with pytest.raises(ValueError, match="has no company name"):
+        sec_edgar.fetch_company_profile(client, 320193)
+    client.close()
 
 
 def test_fetch_recent_filings_flattens_parallel_arrays(tmp_outbox):

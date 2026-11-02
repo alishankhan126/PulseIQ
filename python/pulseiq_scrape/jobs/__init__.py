@@ -59,8 +59,10 @@ def all_jobs() -> list[JobSpec]:
 # Import job modules at the bottom so their @job decorators run after job()
 # is defined. Each module's import triggers registration into REGISTRY.
 from . import (  # noqa: E402,F401  (intentional: side-effect imports)
+    score_sentiment,
     sync_events,
     sync_leadership,
     sync_news,
     sync_prices,
+    sync_profiles,
 )

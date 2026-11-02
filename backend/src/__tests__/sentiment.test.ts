@@ -15,7 +15,7 @@ const fakeRows = [
     level: 'positive',
     change24h: 1.2,
     newsCount: 2,
-    headlines: [],
+    headlines: [{ id: 'head-1', title: 'Apple shares jump', source: 'Reuters', sentiment: 'positive', date: '2026-10-29T00:00:00.000Z', engine: 'finbert' }],
     updatedAt: '2026-10-29T00:00:00.000Z',
     history: [],
     sourceBreakdown: [],
@@ -28,7 +28,7 @@ const fakeRows = [
     level: 'neutral',
     change24h: -0.4,
     newsCount: 1,
-    headlines: [],
+    headlines: [{ id: 'head-2', title: 'Tesla supply chain update', source: 'Bloomberg', sentiment: 'neutral', date: '2026-10-29T00:00:00.000Z', engine: 'keyword' }],
     updatedAt: '2026-10-29T00:00:00.000Z',
     history: [],
     sourceBreakdown: [],
@@ -45,7 +45,7 @@ describe('/api/sentiment routes (computeSentiment mocked — no network)', () =>
   it('returns the computed rows with an envelope', async () => {
     const res = await request(app).get('/api/sentiment');
     expect(res.status).toBe(200);
-    expect(res.body.source).toBe('live-news-and-price-composite');
+    expect(res.body.source).toBe('finbert-news-price-composite');
     expect(res.body.sentiment).toHaveLength(2);
     expect(res.body.sentiment[0].ticker).toBe('AAPL');
     expect(new Date(res.body.asOf).toString()).not.toBe('Invalid Date');
@@ -83,5 +83,21 @@ describe('/api/sentiment routes (computeSentiment mocked — no network)', () =>
     const res = await request(app).get('/api/sentiment');
     expect(res.status).toBe(200);
     expect(res.body.sentiment).toHaveLength(2);
+  });
+
+  it('keeps the keyword source when returned headlines have no FinBERT scores', async () => {
+    const { cacheClear } = await import('../services/marketData/cache');
+    cacheClear();
+    (computeSentiment as jest.Mock).mockResolvedValueOnce(
+      fakeRows.map(row => ({
+        ...row,
+        headlines: row.headlines.map(({ engine: _engine, ...headline }) => headline),
+      })),
+    );
+
+    const res = await request(app).get('/api/sentiment');
+
+    expect(res.status).toBe(200);
+    expect(res.body.source).toBe('live-news-and-price-composite');
   });
 });

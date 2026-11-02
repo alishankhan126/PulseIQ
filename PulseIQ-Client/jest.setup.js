@@ -94,6 +94,24 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   multiRemove: jest.fn(async () => null),
 }));
 
+const testRenderer = require('react-test-renderer');
+const activeRenderers = new Set();
+const createRenderer = testRenderer.create.bind(testRenderer);
+testRenderer.create = (...args) => {
+  const renderer = createRenderer(...args);
+  activeRenderers.add(renderer);
+  return renderer;
+};
+
+afterEach(() => {
+  testRenderer.act(() => {
+    for (const renderer of activeRenderers) {
+      renderer.unmount();
+    }
+  });
+  activeRenderers.clear();
+});
+
 if (typeof globalThis.atob === 'undefined') {
   globalThis.atob = function (data) { return Buffer.from(data, 'base64').toString('binary'); };
 }

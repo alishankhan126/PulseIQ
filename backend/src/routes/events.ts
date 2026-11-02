@@ -4,7 +4,7 @@ import { queryAll, queryOne } from '../db/connection';
 const router = Router();
 
 const COMPANY_COLUMNS =
-  'c.id, c.name, c.ticker, c.sector, c.exchange, c.description';
+  'c.id, c.name, c.ticker, c.sector, c.exchange, c.description, c.cik, c.sic, c.sic_description, c.profile_updated_at';
 
 /**
  * Batch-load companies for a page of events in ONE query (was one query per
@@ -36,6 +36,10 @@ function parseEventRow(row: any, companies: Map<string | number, any>) {
           sector: company.sector,
           exchange: company.exchange,
           description: company.description,
+          cik: company.cik ?? undefined,
+          sic: company.sic ?? undefined,
+          sicDescription: company.sic_description ?? undefined,
+          profileUpdatedAt: company.profile_updated_at ?? undefined,
         }
       : null,
     title: row.title,

@@ -168,13 +168,129 @@ function importPrices(items: any[]): ImportResult {
   return { imported, skipped };
 }
 
+function importNewsSentiment(items: any[]): ImportResult {
+  const db = getDb();
+  let imported = 0;
+  let skipped = 0;
+
+  for (const item of items) {
+    const itemId = String(item?.item_id ?? '').trim();
+    const ticker = String(item?.ticker ?? '').trim().toUpperCase();
+    const label = String(item?.label ?? '').trim().toLowerCase();
+    const score = item?.score;
+    const confidence = item?.confidence;
+    if (
+      !itemId ||
+      !ticker ||
+      !['positive', 'neutral', 'negative'].includes(label) ||
+      !Number.isFinite(score) ||
+      score < -1 ||
+      score > 1 ||
+      !Number.isFinite(confidence) ||
+      confidence < 0 ||
+      confidence > 1
+    ) {
+      skipped++;
+      continue;
+    }
+
+    db.run(
+      `UPDATE news_items
+       SET sentiment_label = ?, sentiment_score = ?, sentiment_confidence = ?, sentiment_model = ?, scored_at = ?
+       WHERE item_id = ?`,
+      [label, score, confidence, String(item.model || 'ProsusAI/finbert'), item.scored_at || new Date().toISOString(), itemId],
+    );
+    if (db.getRowsModified() === 0) {
+      skipped++;
+      continue;
+    }
+    imported++;
+  }
+
+  saveDb();
+  return { imported, skipped };
+}
+
+export function importCompanyProfiles(items: any[]): ImportResult {
+  const db = getDb();
+  let imported = 0;
+  let skipped = 0;
+  const allowedSectors = new Set([
+    'technology',
+    'healthcare',
+    'finance',
+    'consumer',
+    'energy',
+    'communication',
+    'industrials',
+    'materials',
+    'utilities',
+    'real_estate',
+  ]);
+  const allowedExchanges = new Set(['NYSE', 'NASDAQ', 'LSE', 'OTHER']);
+
+  for (const item of items) {
+    const ticker = String(item?.ticker ?? '').trim().toUpperCase();
+    const name = String(item?.name ?? '').trim();
+    const cik = item?.cik;
+    const exchange = item?.exchange ? String(item.exchange).trim().toUpperCase() : null;
+    const sector = item?.sector ? String(item.sector).trim().toLowerCase() : null;
+    const sic = item?.sic == null ? null : String(item.sic).trim();
+    const sicDescription = item?.sic_description
+      ? String(item.sic_description).trim()
+      : null;
+    const profileUpdatedAt = String(item?.profile_updated_at ?? '');
+    if (
+      !ticker ||
+      !name ||
+      !Number.isInteger(cik) ||
+      cik <= 0 ||
+      (exchange !== null && !allowedExchanges.has(exchange)) ||
+      (sector !== null && !allowedSectors.has(sector)) ||
+      (sic !== null && sic !== '' && !/^\d{1,4}$/.test(sic)) ||
+      !Number.isFinite(Date.parse(profileUpdatedAt))
+    ) {
+      skipped++;
+      continue;
+    }
+
+    db.run(
+      `UPDATE companies
+       SET name = ?, exchange = COALESCE(?, exchange), sector = COALESCE(?, sector),
+           cik = ?, sic = COALESCE(?, sic), sic_description = COALESCE(?, sic_description),
+           profile_updated_at = ?
+       WHERE ticker = ?`,
+      [
+        name,
+        exchange,
+        sector,
+        cik,
+        sic || null,
+        sicDescription,
+        profileUpdatedAt,
+        ticker,
+      ],
+    );
+    if (db.getRowsModified() === 0) {
+      skipped++;
+      continue;
+    }
+    imported++;
+  }
+
+  saveDb();
+  return { imported, skipped };
+}
+
 const handlers: Record<string, (items: any[]) => ImportResult> = {
   events: importEvents,
   // sync_leadership publishes the same event shape (type='leadership' | 'merger')
   // under its own envelope name — reuses the events upsert.
   leadership: importEvents,
   news: importNews,
+  news_sentiment: importNewsSentiment,
   prices: importPrices,
+  profiles: importCompanyProfiles,
 };
 
 function moveImported(filePath: string, suffix: string): void {

@@ -19,7 +19,7 @@ export const HEADLINE_SENTIMENT_ICON = {
 
 export const AI_PROCESSING_STEPS = [
   { id: 1, label: 'Fetching live headlines', icon: 'newspaper-outline', detail: 'Pulling recent news per ticker' },
-  { id: 2, label: 'Scoring headline tone', icon: 'text-outline', detail: 'Keyword + context tone lexicon' },
+  { id: 2, label: 'Scoring headline tone', icon: 'text-outline', detail: 'FinBERT model + keyword fallback' },
   { id: 3, label: 'Applying source weights', icon: 'git-network-outline', detail: 'Balancing outlet credibility' },
   { id: 4, label: 'Reading price action', icon: 'trending-up-outline', detail: 'Real closes, 5-day trend' },
   { id: 5, label: 'Computing composite score', icon: 'calculator-outline', detail: 'Tone + trend, 0-100 scale' },

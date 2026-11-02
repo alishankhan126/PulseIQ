@@ -1,13 +1,15 @@
+import { queryAll } from '../db/connection';
 import { getHistory, getNews, getQuotes, changeOverHistory, NewsItem, Quote } from './marketData';
 import { SentimentData, SentimentHeadline, SentimentLevel, SentimentSourceBreakdown } from '../types';
 
 /**
- * PulseIQ sentiment is a transparent, rule-based composite — NOT a machine-learning model.
+ * PulseIQ sentiment is a transparent composite, with FinBERT tone where available
+ * and keyword tone as the fallback.
  *
  *   score = clamp(
  *       50
  *     + priceMomentum5d * PRICE_WEIGHT        // real 5-day close-to-close move (%)
- *     + toneOffset                            // real headline keyword balance
+ *     + toneOffset                            // real headline keyword balance / model score blend
  *     + volumeOffset                          // real article volume vs the tracked-set average
  *     + breadthOffset                         // real number of distinct publishers
  *   , 0, 100)
@@ -19,6 +21,16 @@ const TONE_PER_HEADLINE = 2.5;
 const VOLUME_MAX_OFFSET = 10;
 const BREADTH_MAX_OFFSET = 5;
 const MAX_HEADLINES_SCANNED = 30;
+const PIPELINE_NEWS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+type SentimentEngine = 'finbert' | 'keyword';
+type SentimentLabel = 'positive' | 'neutral' | 'negative';
+
+type ScoredHeadline = NewsItem & {
+  modelScore?: number;
+  sentimentLabel?: SentimentLabel;
+  engine?: SentimentEngine;
+};
 
 const POSITIVE_TERMS = [
   'surge', 'surges', 'surged', 'rally', 'rallies', 'rallied', 'record high', 'all-time high',
@@ -37,7 +49,7 @@ const NEGATIVE_TERMS = [
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
-export function scoreHeadline(headline: string): 'positive' | 'negative' | 'neutral' {
+export function scoreHeadline(headline: string): SentimentLabel {
   const text = headline.toLowerCase();
   let positive = 0;
   let negative = 0;
@@ -50,14 +62,90 @@ export function scoreHeadline(headline: string): 'positive' | 'negative' | 'neut
   return 'neutral';
 }
 
-function toneOffset(headlines: NewsItem[]): number {
+function headlineSentiment(item: Pick<ScoredHeadline, 'headline' | 'engine' | 'sentimentLabel'>): SentimentLabel {
+  if (item.engine === 'finbert' && item.sentimentLabel) return item.sentimentLabel;
+  return scoreHeadline(item.headline);
+}
+
+export function toneFromHeadlines(headlines: ScoredHeadline[]): number {
   let offset = 0;
   for (const item of headlines.slice(0, MAX_HEADLINES_SCANNED)) {
-    const verdict = scoreHeadline(item.headline);
+    if (item.engine === 'finbert' && Number.isFinite(item.modelScore)) {
+      offset += (item.modelScore ?? 0) * 2.5;
+      continue;
+    }
+
+    const verdict = headlineSentiment(item);
     if (verdict === 'positive') offset += TONE_PER_HEADLINE;
     if (verdict === 'negative') offset -= TONE_PER_HEADLINE;
   }
   return clamp(offset, -30, 30);
+}
+
+export function mergeHeadlines(pipeline: ScoredHeadline[], live: ScoredHeadline[], limit: number): ScoredHeadline[] {
+  const seen = new Map<string, ScoredHeadline>();
+  for (const item of [...pipeline, ...live]) {
+    const key = item.url || item.id;
+    if (!key) continue;
+    if (!seen.has(key)) {
+      seen.set(key, item);
+    }
+  }
+
+  return [...seen.values()]
+    .sort((a, b) => (a.publishedAt < b.publishedAt ? 1 : -1))
+    .slice(0, limit);
+}
+
+function pipelineHeadlines(ticker: string, limit: number): ScoredHeadline[] {
+  try {
+    const cutoff = new Date(Date.now() - PIPELINE_NEWS_MAX_AGE_MS).toISOString();
+    const rows = queryAll(
+      `SELECT item_id, title, summary, url, source, published_at, sentiment_label, sentiment_score
+       FROM news_items
+       WHERE ticker = ? AND datetime(published_at) >= datetime(?)
+       ORDER BY published_at DESC
+       LIMIT ?`,
+      [ticker, cutoff, limit],
+    );
+
+    return rows.map((row: any) => {
+      const rawScore = row.sentiment_score;
+      const parsedScore =
+        typeof rawScore === 'number'
+          ? rawScore
+          : typeof rawScore === 'string' && rawScore.trim()
+            ? Number(rawScore)
+            : undefined;
+      const rawLabel = typeof row.sentiment_label === 'string'
+        ? String(row.sentiment_label).toLowerCase()
+        : '';
+      const normalizedLabel = ['positive', 'neutral', 'negative'].includes(rawLabel)
+        ? rawLabel as SentimentLabel
+        : undefined;
+      const hasModelScore =
+        parsedScore !== undefined &&
+        Number.isFinite(parsedScore) &&
+        parsedScore >= -1 &&
+        parsedScore <= 1 &&
+        normalizedLabel !== undefined;
+      return {
+        id: String(row.item_id),
+        headline: String(row.title),
+        summary: row.summary ? String(row.summary) : '',
+        url: String(row.url),
+        source: String(row.source || 'Pipeline'),
+        publishedAt: String(row.published_at),
+        relatedTickers: [ticker],
+        modelScore: hasModelScore ? parsedScore : undefined,
+        sentimentLabel: normalizedLabel,
+        engine: hasModelScore ? 'finbert' : undefined,
+      } satisfies ScoredHeadline;
+    });
+  } catch (error) {
+    console.warn('[Sentiment] Pipeline rows unavailable:', error);
+    return [];
+  }
 }
 
 function levelFor(score: number): SentimentLevel {
@@ -68,7 +156,7 @@ function levelFor(score: number): SentimentLevel {
   return 'very_negative';
 }
 
-function toSentimentHeadlines(items: NewsItem[]): SentimentHeadline[] {
+function toSentimentHeadlines(items: ScoredHeadline[]): SentimentHeadline[] {
   const seen = new Set<string>();
   return items.slice(0, 12).map((item, index) => {
     let id = item.id || `headline-${index}`;
@@ -76,23 +164,26 @@ function toSentimentHeadlines(items: NewsItem[]): SentimentHeadline[] {
       id = `headline-${index}`;
     }
     seen.add(id);
+    const sentiment = headlineSentiment(item);
     return {
       id,
       title: item.headline,
       source: item.source,
-      sentiment: scoreHeadline(item.headline),
+      sentiment,
       date: item.publishedAt,
+      engine: item.engine ?? 'keyword',
     };
   });
 }
 
-function sourceBreakdown(items: NewsItem[]): SentimentSourceBreakdown[] {
+function sourceBreakdown(items: ScoredHeadline[]): SentimentSourceBreakdown[] {
   const bySource = new Map<string, { positive: number; neutral: number; negative: number }>();
 
   for (const item of items) {
     const source = item.source || 'Unknown';
     const bucket = bySource.get(source) ?? { positive: 0, neutral: 0, negative: 0 };
-    bucket[scoreHeadline(item.headline)]++;
+    const verdict = headlineSentiment(item);
+    bucket[verdict]++;
     bySource.set(source, bucket);
   }
 
@@ -112,7 +203,7 @@ interface ScoreInput {
   company: string;
   quote?: Quote;
   closes: number[];
-  headlines: NewsItem[];
+  headlines: ScoredHeadline[];
 }
 
 export function scoreCompany(input: ScoreInput): { score: number; components: Record<string, number> } {
@@ -120,7 +211,7 @@ export function scoreCompany(input: ScoreInput): { score: number; components: Re
     ? ((input.closes[input.closes.length - 1] - input.closes[0]) / input.closes[0]) * 100
     : input.quote?.changePercent ?? 0;
 
-  const tone = toneOffset(input.headlines);
+  const tone = toneFromHeadlines(input.headlines);
   const rawScore = 50 + momentum * PRICE_WEIGHT + tone;
   return {
     score: Math.round(clamp(rawScore, 0, 100)),
@@ -148,9 +239,6 @@ export async function computeSentiment(
   if (tracked.length === 0) return [];
 
   const tickers = tracked.map(item => item.ticker.toUpperCase());
-  // Quotes are the backbone of the composite score; if the provider is unreachable we
-  // let this throw so the route can serve its last known good snapshot instead of
-  // quietly presenting an empty, unexplained screen.
   const quotes = await getQuotes(tickers);
   const quoteByTicker = new Map(quotes.map(quote => [quote.ticker, quote]));
 
@@ -162,10 +250,12 @@ export async function computeSentiment(
   const rows = await Promise.all(
     resolved.map(async item => {
       const ticker = item.ticker.toUpperCase();
-      const [closes, headlines] = await Promise.all([
+      const [closes, liveHeadlines] = await Promise.all([
         getHistory(ticker, '5d').then(points => points.map(point => point.close)).catch(() => [] as number[]),
         getNews({ ticker, limit: MAX_HEADLINES_SCANNED }).catch(() => [] as NewsItem[]),
       ]);
+      const pipeline = pipelineHeadlines(ticker, MAX_HEADLINES_SCANNED);
+      const headlines = mergeHeadlines(pipeline, liveHeadlines as ScoredHeadline[], limit);
       return { ticker, company: item.company, quote: quoteByTicker.get(ticker), closes, headlines };
     }),
   );

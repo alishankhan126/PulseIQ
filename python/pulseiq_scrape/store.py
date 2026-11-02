@@ -38,7 +38,12 @@ class Store:
                 source       TEXT NOT NULL DEFAULT '',
                 published_at TEXT NOT NULL,
                 scraped_at   TEXT NOT NULL,
-                summary      TEXT NOT NULL DEFAULT ''
+                summary      TEXT NOT NULL DEFAULT '',
+                sentiment_label      TEXT,
+                sentiment_score      REAL,
+                sentiment_confidence REAL,
+                sentiment_model      TEXT,
+                scored_at            TEXT
             );
             CREATE TABLE IF NOT EXISTS price_bars (
                 ticker    TEXT NOT NULL,
@@ -126,6 +131,86 @@ class Store:
                 "SELECT COUNT(*) AS c FROM news_items WHERE ticker = ?", (ticker,)
             ).fetchone()
         return int(row["c"]) if row else 0
+
+    def _ensure_news_sentiment_columns(self) -> None:
+        cols = {
+            row["name"] for row in self._conn.execute("PRAGMA table_info(news_items)").fetchall()
+        }
+        missing = {
+            "sentiment_label",
+            "sentiment_score",
+            "sentiment_confidence",
+            "sentiment_model",
+            "scored_at",
+        } - cols
+        if not missing:
+            return
+        for column, ddl in [
+            ("sentiment_label", "TEXT"),
+            ("sentiment_score", "REAL"),
+            ("sentiment_confidence", "REAL"),
+            ("sentiment_model", "TEXT"),
+            ("scored_at", "TEXT"),
+        ]:
+            if column in missing:
+                self._conn.execute(f"ALTER TABLE news_items ADD COLUMN {column} {ddl}")
+        self._conn.commit()
+
+    def unscored_news(self, *, since_hours: int, limit: int = 128) -> list[NewsItem]:
+        self._ensure_news_sentiment_columns()
+        rows = self._conn.execute(
+            """
+            SELECT *
+            FROM news_items
+            WHERE datetime(published_at) >= datetime('now', ?)
+              AND (sentiment_score IS NULL OR sentiment_label IS NULL)
+            ORDER BY published_at DESC
+            LIMIT ?
+            """,
+            (f"-{int(since_hours)} hours", int(limit)),
+        ).fetchall()
+        return [
+            NewsItem(
+                ticker=row["ticker"],
+                title=row["title"],
+                url=row["url"],
+                source=row["source"],
+                published_at=row["published_at"],
+                summary=row["summary"],
+                item_id=row["item_id"],
+                scraped_at=row["scraped_at"],
+            )
+            for row in rows
+        ]
+
+    def mark_scored(self, items: Sequence[dict[str, Any]]) -> int:
+        self._ensure_news_sentiment_columns()
+        if not items:
+            return 0
+        updated = 0
+        for item in items:
+            cursor = self._conn.execute(
+                """
+                UPDATE news_items
+                SET sentiment_label = ?,
+                    sentiment_score = ?,
+                    sentiment_confidence = ?,
+                    sentiment_model = ?,
+                    scored_at = ?
+                WHERE item_id = ?
+                """,
+                (
+                    item.get("label"),
+                    item.get("score"),
+                    item.get("confidence"),
+                    item.get("model"),
+                    item.get("scored_at"),
+                    item.get("item_id"),
+                ),
+            )
+            updated += cursor.rowcount
+        self._conn.commit()
+        return updated
 
     def prune_news(self, older_than_days: int) -> int:
         """Drop journal rows older than ``older_than_days`` (hygiene for the
