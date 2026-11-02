@@ -41,7 +41,8 @@ export function saveDb() {
 }
 
 export function queryAll(sql: string, params: any[] = []): any[] {
-  const stmt = db.prepare(sql);
+  const database = getDb();
+  const stmt = database.prepare(sql);
   if (params.length > 0) stmt.bind(params);
   const results: any[] = [];
   while (stmt.step()) {
@@ -52,7 +53,8 @@ export function queryAll(sql: string, params: any[] = []): any[] {
 }
 
 export function queryOne(sql: string, params: any[] = []): any | null {
-  const stmt = db.prepare(sql);
+  const database = getDb();
+  const stmt = database.prepare(sql);
   if (params.length > 0) stmt.bind(params);
   const result = stmt.step() ? stmt.getAsObject() : null;
   stmt.free();
@@ -60,6 +62,6 @@ export function queryOne(sql: string, params: any[] = []): any | null {
 }
 
 export function execute(sql: string, params: any[] = []): void {
-  db.run(sql, params);
+  getDb().run(sql, params);
   saveDb();
 }

@@ -1,94 +1,14 @@
-export interface User {
-  id: string;
-  name: string;
+/**
+ * Shared API/DB shapes. Only the types that are actually imported elsewhere
+ * live here — historical dead shapes were removed 2026-10-29 (see Agent.md §7.3).
+ */
+
+export interface AuthPayload {
+  userId: string;
   email: string;
-  avatar?: string;
-  createdAt: string;
-  watchlist: string[];
 }
 
-export type Sector =
-  | 'technology'
-  | 'healthcare'
-  | 'finance'
-  | 'consumer'
-  | 'energy'
-  | 'communication'
-  | 'industrials'
-  | 'materials'
-  | 'utilities'
-  | 'real_estate';
-
-export type Exchange = 'NYSE' | 'NASDAQ' | 'LSE' | 'TSX' | 'OTHER';
-
-export type EventType = 'ipo' | 'earnings' | 'leadership' | 'dividend' | 'merger' | 'acquisition';
-export type EventStatus = 'upcoming' | 'live' | 'completed' | 'cancelled';
 export type SentimentLevel = 'very_positive' | 'positive' | 'neutral' | 'negative' | 'very_negative';
-
-export interface Company {
-  id: string;
-  name: string;
-  ticker: string;
-  sector: Sector;
-  exchange: Exchange;
-  description?: string;
-}
-
-export interface IPOData {
-  priceRange: { low: number; high: number };
-  offeringPrice?: number;
-  openingPrice?: number;
-  sharesOffered: number;
-  exchange: Exchange;
-  underwriters: string[];
-  expectedValuation: number;
-  actualValuation?: number;
-  changePercent?: number;
-}
-
-export interface EarningsData {
-  period: string;
-  expectedEPS: number;
-  actualEPS?: number;
-  expectedRevenue: number;
-  actualRevenue?: number;
-  beat?: boolean;
-  surprisePercent?: number;
-}
-
-export interface LeadershipData {
-  role: string;
-  outgoingPerson?: string;
-  incomingPerson?: string;
-  effectiveDate?: string;
-  reason?: string;
-}
-
-export interface AnalystConsensus {
-  buy: number;
-  hold: number;
-  sell: number;
-  targetPrice?: number;
-}
-
-export interface FinancialEvent {
-  id: string;
-  type: EventType;
-  company: Company;
-  title: string;
-  date: string;
-  status: EventStatus;
-  description: string;
-  tags: string[];
-  sentiment?: SentimentLevel;
-  ipoData?: IPOData;
-  earningsData?: EarningsData;
-  leadershipData?: LeadershipData;
-  keyHighlights?: string[];
-  analystConsensus?: AnalystConsensus;
-  relatedEventIds?: string[];
-  marketImpact?: string;
-}
 
 export interface SentimentHeadline {
   id: string;
@@ -122,17 +42,4 @@ export interface SentimentData {
   history: SentimentHistoryPoint[];
   sourceBreakdown: SentimentSourceBreakdown[];
   marketAvgScore: number;
-}
-
-export interface MarketIndex {
-  name: string;
-  symbol: string;
-  value: number;
-  change: number;
-  changePercent: number;
-}
-
-export interface AuthPayload {
-  userId: string;
-  email: string;
 }

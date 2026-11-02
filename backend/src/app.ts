@@ -40,9 +40,11 @@ app.use(cors({ origin: env.CORS_ORIGIN }));
 app.use(express.json());
 
 // Generous ceiling for normal app traffic (dashboard polling across devices).
+// Raised under jest so a single test file cannot trip the limiter; the
+// middleware stays mounted so its headers remain assertable.
 const globalLimiter = rateLimit({
   windowMs: 60_000,
-  limit: 600,
+  limit: process.env.NODE_ENV === 'test' ? 100_000 : 600,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { message: 'Too many requests — slow down and retry shortly' },
@@ -51,7 +53,7 @@ const globalLimiter = rateLimit({
 // Strict ceiling on credential endpoints to blunt brute-force attempts.
 const authLimiter = rateLimit({
   windowMs: 60_000,
-  limit: 20,
+  limit: process.env.NODE_ENV === 'test' ? 100_000 : 20,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { message: 'Too many auth attempts — try again in a minute' },
@@ -90,16 +92,21 @@ export async function start() {
   await initDb();
   createTables();
   await autoSeedIfEmpty();
-  startImporter();
 
-  // Rehydrate persisted cache snapshots (sentiment aggregate, index quotes) so a
-  // restart during a provider outage still has stale fallback data available.
-  loadSnapshots();
+  // Under jest both the importer watchdog and the upstream warm-up would spawn
+  // timers/network calls that keep workers alive for no benefit.
+  if (process.env.NODE_ENV !== 'test') {
+    startImporter();
 
-  // Background warm-up: fetch index quotes and sentiment before the first user
-  // request, so opening the dashboard does not pay the cold ~18s sentiment cost.
-  void getIndexQuotes().catch(() => {});
-  void loadSentiment().catch(() => {});
+    // Rehydrate persisted cache snapshots (sentiment aggregate, index quotes) so a
+    // restart during a provider outage still has stale fallback data available.
+    loadSnapshots();
+
+    // Background warm-up: fetch index quotes and sentiment before the first user
+    // request, so opening the dashboard does not pay the cold ~18s sentiment cost.
+    void getIndexQuotes().catch(() => {});
+    void loadSentiment().catch(() => {});
+  }
 
   return app;
 }

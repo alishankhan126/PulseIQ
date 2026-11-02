@@ -120,7 +120,12 @@ export async function seed() {
   console.log('Database seeded successfully!');
 }
 
-seed().catch(err => {
-  console.error('Seed failed:', err);
-  process.exit(1);
-});
+// Self-execute only when run directly (`npm run seed` / `tsx src/db/seed.ts`).
+// When imported by app.ts's autoSeedIfEmpty(), this block must not fire — the
+// caller awaits seed() itself, and the old unconditional call raced with it.
+if (require.main === module) {
+  seed().catch(err => {
+    console.error('Seed failed:', err);
+    process.exit(1);
+  });
+}

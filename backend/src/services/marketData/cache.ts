@@ -13,10 +13,11 @@ const store = new Map<string, Entry<unknown>>();
 export function cacheGet<T>(key: string): T | undefined {
   const entry = store.get(key);
   if (!entry) return undefined;
-  if (Date.now() > entry.expiresAt) {
-    store.delete(key);
-    return undefined;
-  }
+  // Note: an expired entry is intentionally LEFT in the store. Deleting it here
+  // would erase the last known good value before cacheGetStale() ever gets a
+  // chance to read it, silently breaking every stale-fallback path. Entries are
+  // bounded by the finite key space and overwritten by the next cacheSet.
+  if (Date.now() > entry.expiresAt) return undefined;
   return entry.value as T;
 }
 
@@ -34,6 +35,12 @@ export function cacheGetStale<T>(key: string): T | undefined {
 
 export function cacheClear(): void {
   store.clear();
+}
+
+/** Marks a key as expired in place (value stays available via cacheGetStale). Used by tests. */
+export function cacheForceExpire(key: string): void {
+  const entry = store.get(key);
+  if (entry) entry.expiresAt = Date.now() - 1;
 }
 
 export const TTL = {
