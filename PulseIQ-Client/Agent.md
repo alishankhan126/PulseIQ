@@ -544,6 +544,10 @@ Screen → Zustand Store (load/refresh) → data.ts Service Layer → ApiClient
 - [x] **Phase 5 — leadership / mergers** ✅ (2026-10-27): two-path `jobs/sync_leadership.py` (4h cadence) → `outbox/leadership.json`. **Path 1 — SEC EDGAR** (`sources/sec_edgar.py`): ticker→CIK map (24h cache), per-CIK recent filings (1h cache, `filings.recent` parallel-array flattening), 8-K rows whose `items` field contains `5.02` inside `LEADERSHIP_FILING_LOOKBACK_DAYS` (default 365 — filings are dated facts), filing document → tag-stripped Item 5.02 body snippet (24h cache, section-header skip + sentence-boundary trim ≤600 chars); `transform.sec_8k_to_event` builds the event from **real SEC text** (description = filing body, role/people/effective-date extracted best-effort, ids `leadership:{TICKER}:{accession}`). **Path 2 — headline signals** (`signals.py`): departure verbs scan title+summary; appointment/M&A require title-only verb+role (summary excerpts are false-positive prone); fresh rows from the local news journal inside `EVENT_NEWS_MAX_AGE_DAYS` (3d), ids `leadership|merger:{TICKER}:n{item_id}`; either path survives the other failing. Backend: `leadership` envelope stem → reuses `importEvents` (one line — items already match the event shape incl. company FK). **Live E2E verified**: **36 events (28 EDGAR 8-K + 8 headline signals)** → outbox → `imported 36, skipped 0` → `/api/events?type=leadership` = 32 + 7 merger; by-id returns full `leadershipData` (AAPL: Tim Cook → John Ternus, effective 2026-09-01, description = actual 8-K body); second run idempotent. **Two pre-existing bugs found+fixed en route**: (a) `/api/events?type=` never forwarded `params` to `queryAll` → *every* type filter returned 0 since Phase 2; (b) `PoliteHttp.cache_dir` defaulted to `None` → all `cache=True` calls silently no-oped (now defaults to `config.RAW_CACHE_DIR`; TTLs already match cadences — RSS 900s = 15-min news). 130 tests, ruff + typecheck clean.
 - [x] **Phase 6 — scheduler + docs** ✅ (2026-10-27): `pulseiq_scrape/scheduler.py` — APScheduler `BackgroundScheduler` (`APScheduler>=3.10,<4` + `tzdata` pinned in requirements for Windows `ZoneInfo`), one `IntervalTrigger` per registered job (cadence + tz from `config.CADENCE`/`TIMEZONE=Asia/Karachi`, `max_instances=1`, `coalesce=True`, `misfire_grace_time` = one full cadence — late beats skipped), **staggered startup** (`next_run_time = now + index×10s` → data within a minute, no host burst), every run goes through `runner.run_job` → `job_runs` exactly like `run.py run`; `_health_check` every 5 min logs warnings for never-ran / last-run-failed / stale (>2× cadence, same rule as `run.py status`); outcomes to the rotating file log (now actually wired — `setup_logging()` was never called before; `apscheduler` logger kept at WARNING); Ctrl+C → `shutdown(wait=True)`, second Ctrl+C → forced. `cli._cmd_schedule` invokes it (honest exit-2 stub retired). **Live E2E verified**: `python run.py schedule` → 4 jobs listed with first-run offsets → `logs/scraper.log` shows staggered fires (events t+0, leadership t+10, news t+20, prices t+30) all `done`, **`sync_news` re-fired at t+15min** (interval cadence live), importer auto-ingested all four envelopes (`events 9 / leadership 36 / news 153 / prices 358`), `run.py status` = all ok + outbox empty. 137 tests, ruff + typecheck clean.
 
+### Phase 12: FinBERT Sentiment Model — 📋 PLANNED (2026-11-02, not started)
+
+> Replace the keyword half of the sentiment composite with a real NLP model: a new `score_sentiment` Python job runs **FinBERT** (`ProsusAI/finbert`, free, local CPU, no API key) over fresh pipeline headlines, publishes per-headline scores through the outbox, and `computeSentiment` consumes them with keyword fallback. **No code written yet** — full architecture, score design, 14-step execution checklist and honesty rules live in the §6 session entry dated 2026-11-02 (Plan only). Start next session at step 1 of that checklist.
+
 ---
 
 ## 6. Active Focus & Daily Session Log
@@ -1752,6 +1756,73 @@ yarn set-backend-host   # then press r in Metro
 
 ---
 
+### Session — 2026-11-02 (PLAN ONLY: FinBERT Sentiment Integration — no code written)
+
+**Context:** User wants a real sentiment model in the Sentiment module — analyze the news for each stock and produce the sentiment score. Consulted first (as requested), user approved **FinBERT**. This session produced **only the plan**; execution starts the next session at checklist step 1. A background `pip install torch transformers` started during research was **stopped and its logs deleted** — nothing was installed.
+
+**Verified current state:**
+- `backend/src/services/sentiment.ts` is a rule-based composite: keyword lists (35 positive / 40 negative terms) + real 5-day momentum + volume/breadth offsets, clamped to 0–100. Honest (P0 #1), but the keyword tone half is the weak part.
+- `computeSentiment` tones **live** `getNews()` headlines only — the pipeline's scored-to-be DB rows (`news_items`) are served by `/api/news` (pipeline-first merge) but unused by sentiment.
+- Python pipeline has all the plumbing needed: jobs registry + `config.CADENCE`, atomic outbox, `Store` journal (local sqlite, `news_items` with `item_id` PK), backend `importer.ts` (60s poll, stale-reject >24h, upsert handlers keyed by envelope stem). **Python must never touch `pulseiq.db`** (sql.js whole-file rewrite) — outbox is the only channel.
+- Free hosted APIs rejected: Alpha Vantage `NEWS_SENTIMENT` = 25 req/day (news cadence is 15 min — quota dies in an hour); HuggingFace Inference API rate-limited/flaky for batch. **"Free" = run the model locally.** FinBERT is the standard financial-sentiment model (Araci 2019), citable in the FYP writeup, CPU-capable.
+
+**Target architecture:**
+
+```
+sync_news (15m) ──→ outbox/news.json ──→ importer ──→ news_items
+
+score_sentiment (15m, NEW job)
+  ├─ reads local Store journal: fresh (≤24h) rows WHERE sentiment_score IS NULL
+  ├─ FinBERT batch inference (ProsusAI/finbert, local CPU, ~32 texts/batch)
+  ├─ marks journal rows scored (idempotent — rescore only new rows)
+  └─ publish("news_sentiment", items) ──→ importer handler (NEW)
+        └─ UPDATE news_items SET sentiment_{label,score,confidence,model}, scored_at
+             WHERE item_id = ?   (unknown id → skipped, never inserts)
+
+/api/sentiment → computeSentiment:
+  headlines = merge(pipelineHeadlines(ticker) [have modelScore], live getNews() [keyword], dedupe by URL, pipeline-first)
+  tone = Σ(modelScore_i × 2.5 for scored) + (±2.5 per keyword headline), clamp ±30
+  composite = clamp(50 + momentum5d × 3.5 + tone + volume + breadth, 0, 100)   ← unchanged formula
+```
+
+**Score design:**
+- Per headline: `label = argmax(pos/neu/neg)`, `score = p_pos − p_neg ∈ [−1, 1]`, `confidence = max(prob)`. Derive pos/neu/neg indices from `model.config.id2label` (FinBERT label order is an implementation detail — never hardcode indexes).
+- Model input text: `title + ". " + summary[:400]`, tokenizer `truncation=True, max_length=256`, `torch.no_grad()`.
+- Tone scale matches today's keyword scale (±2.5/headline) so scores stay comparable; confidence-weighted automatically (a 0.9-prob headline moves ~2.25, a 0.55 moves ~1.4).
+
+**Execution checklist (next session, in order):**
+
+1. [ ] **Python deps** — pin `torch` (CPU wheel) + `transformers` in `python/requirements.txt`, install into `python/.venv` (~300MB one-time, local only).
+2. [ ] **`pulseiq_scrape/sentiment_model.py`** — lazy loader (all `torch`/`transformers` imports **inside** functions so tests and `run.py list` never load the model), `score_texts(texts) -> list[{label, score, confidence}] | None`, module-level cache, injectable for tests.
+3. [ ] **`Store` journal migration** — new columns `sentiment_label TEXT`, `sentiment_score REAL`, `sentiment_confidence REAL`, `sentiment_model TEXT`, `scored_at TEXT` (PRAGMA `table_info` check + `ALTER TABLE` for existing journal DBs; include in CREATE for fresh ones); `unscored_news(since_hours, limit)` + `mark_scored(rows)` helpers.
+4. [ ] **`jobs/score_sentiment.py`** — `@job("score_sentiment", …)`: read unscored fresh journal rows → `score_texts` → `mark_scored` → `publish("news_sentiment", [{item_id, ticker, label, score, confidence, model, scored_at}])`. **Raises when the model cannot load** (runner records `status=error` → visible in `run.py status` / scheduler health) — never silently pretend scores exist.
+5. [ ] **`config.CADENCE["score_sentiment"] = 15 * 60`** + side-effect import in `jobs/__init__.py` registry list.
+6. [ ] **Backend schema** — `news_items` gains the same 5 columns: added to `CREATE TABLE IF NOT EXISTS` **and** as `LEGACY_COLUMNS` entries (existing `pulseiq.db` files migrate via the established `migrate()` pattern).
+7. [ ] **Backend importer** — new handler keyed `news_sentiment`: validate `item_id` + label + finite score, `UPDATE` only (`db.getRowsModified()` → imported/skipped counts), `saveDb()`. Scores for rows that no longer exist (7-day prune) count as skipped.
+8. [ ] **Backend `services/sentiment.ts`** —
+   - `pipelineHeadlines(ticker, limit)`: fresh ≤24h rows via the `(ticker, published_at)` index, mapping `sentiment_score` → `modelScore` (+ `engine: 'finbert'` marker when present);
+   - exported pure helpers `mergeHeadlines(pipeline, live, limit)` (URL dedupe, pipeline-first, newest-first — same rule as `/api/news`) and `toneFromHeadlines(headlines)` for unit tests;
+   - `scoreCompany`/`toneOffset` consume `ScoredHeadline = NewsItem & { modelScore?, engine? }`; per-headline tone = `modelScore × 2.5` when scored, else existing keyword ±2.5;
+   - `toSentimentHeadlines` passes the model label through when scored (FinBERT labels are already positive/neutral/negative) and sets `engine`;
+   - `SentimentHeadline` type gains optional `engine?: 'finbert' | 'keyword'` (backend + client `types/index.ts` mirror — client ignores it unless we choose to display it).
+9. [ ] **`routes/sentiment.ts`** — response `source` becomes dynamic and honest: `'finbert-news-price-composite'` when any returned headline carries `engine='finbert'`, else keep `'live-news-and-price-composite'` (fresh install with no scores yet must not claim FinBERT).
+10. [ ] **Client copy** — `AI_PROCESSING_STEPS` step 2 detail ("Keyword + context tone lexicon") → "FinBERT model + keyword fallback"; grep sentiment feature for any other keyword-only claims.
+11. [ ] **Tests** —
+    - Python (`tests/test_sentiment_model.py`, `tests/test_score_sentiment.py`): fixed probability vector → label/score mapping, id2label index order independence, job end-to-end with **injected fake scorer** (no model download), envelope shape, journal unscored/mark roundtrip, model-unavailable raises. Baseline 137 must stay green.
+    - Backend: unit tests for `toneFromHeadlines` (all-model / all-keyword / mixed / clamp), `mergeHeadlines` dedupe + ordering, dynamic `source` in a route test (fakeRows with `engine='finbert'` headlines → new string; existing empty-headlines cases keep the old string). Existing 8 suites / 68 tests stay green.
+12. [ ] **Gates** — `ruff check .` + `pytest -q` (python); `npm run typecheck` + `npm test` (backend); `npx tsc --noEmit` + `npx eslint .` + `npx jest --runInBand` (client — copy change only).
+13. [ ] **Live E2E smoke** — `python run.py run score_sentiment` (first run downloads `ProsusAI/finbert` ≈440MB from HuggingFace — free, no key, one-time) → journal marked → `outbox/news_sentiment.json` → backend log `imported N` → restart/refresh → `/api/sentiment` returns `source: "finbert-news-price-composite"` with model-toned scores; `run.py list` shows 6 jobs; scheduler log shows `score_sentiment` firing on cadence.
+14. [ ] **Docs + ship** — tick this checklist, write the execution §6 entry, flip §5 Phase 12 → COMPLETE, update footer, commit + push monolith.
+
+**Honesty rules (P0 #1 principle — non-negotiable):**
+- Model fails to load → job errors loudly; keyword tone keeps serving; API `source` stays `live-news-and-price-composite` until real model scores exist.
+- Never label a headline `engine='finbert'` unless the model actually produced that score.
+- Response `source` is derived from the data actually returned, not from intent.
+
+**Out of scope (explicit):** article-body scraping (headline + summary only), per-ticker fine-tuning, on-device/client inference, UI chart redesign, changing the composite formula weights.
+
+---
+
 ## 7. Remaining Work (Known Gaps & Backlog)
 
 > Audited 2026-10-19 against current source. A "✅ Complete" in §4/§5 means the **UI and client wiring are finished**, not that every path reaches a real backend. This register is the authoritative list of what is stubbed, fake, dead, or missing.
@@ -2050,4 +2121,4 @@ npm test            # Backend Jest suite (isolated temp DB/cache per file)
 
 ---
 
-*Document generated on 2026-07-17. Last updated after session 2026-10-29 — **backlog cleared**: backend test suite (8 suites/68 tests), P2 quick wins (README, lockfiles, seed guard, `getDb`, cwd-safe paths, types trim), client P1s (real biometrics + `UnlockGate`, real Notifee notifications + daily earnings trigger + FCM HTTP v1 device-token API, theme override applied via `Appearance` and persisted, `t()` wired into auth/settings/tabs, Licenses screen, Detox installed). Prior same-day: Phase 9 removed from scope, Module 4 backend hardening (N+1/cache persistence/cold sentiment), git monolith conversion (`alishankhan126/PulseIQ`), backlog audit, §7.4 items 5–7. Remaining §7 entries are accepted-as-is stubs (Phase 9 leftovers) plus one open user decision (archive the frozen `ihaseebullah/PulseIQ-Client` mirror). See §6.*
+*Document generated on 2026-07-17. Last updated 2026-11-02 — **Phase 12 planned (plan only, no code)**: FinBERT sentiment integration (local `score_sentiment` Python job → outbox → `news_items.sentiment_*` → model-toned `computeSentiment` with keyword fallback); full architecture + 14-step checklist in the §6 entry "2026-11-02 (PLAN ONLY)", roadmap pointer in §5. Prior session 2026-10-29 — **backlog cleared**: backend test suite (8 suites/68 tests), P2 quick wins, client P1s (biometrics + UnlockGate, Notifee notifications + FCM device-token API, theme via `Appearance`, `t()` wiring, Licenses screen, Detox). Earlier same-day: Phase 9 removed, Module 4 backend hardening, git monolith conversion (`alishankhan126/PulseIQ`). Remaining §7 entries are accepted-as-is stubs (Phase 9 leftovers) plus one open user decision (archive the frozen `ihaseebullah/PulseIQ-Client` mirror). See §6.*
