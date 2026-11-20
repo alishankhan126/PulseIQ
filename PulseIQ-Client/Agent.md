@@ -542,9 +542,9 @@ Screen → Zustand Store (load/refresh) → data.ts Service Layer → ApiClient
 - [x] **Phase 5 — leadership / mergers** ✅ (2026-10-27): two-path `jobs/sync_leadership.py` (4h cadence) → `outbox/leadership.json`. **Path 1 — SEC EDGAR** (`sources/sec_edgar.py`): ticker→CIK map (24h cache), per-CIK recent filings (1h cache, `filings.recent` parallel-array flattening), 8-K rows whose `items` field contains `5.02` inside `LEADERSHIP_FILING_LOOKBACK_DAYS` (default 365 — filings are dated facts), filing document → tag-stripped Item 5.02 body snippet (24h cache, section-header skip + sentence-boundary trim ≤600 chars); `transform.sec_8k_to_event` builds the event from **real SEC text** (description = filing body, role/people/effective-date extracted best-effort, ids `leadership:{TICKER}:{accession}`). **Path 2 — headline signals** (`signals.py`): departure verbs scan title+summary; appointment/M&A require title-only verb+role (summary excerpts are false-positive prone); fresh rows from the local news journal inside `EVENT_NEWS_MAX_AGE_DAYS` (3d), ids `leadership|merger:{TICKER}:n{item_id}`; either path survives the other failing. Backend: `leadership` envelope stem → reuses `importEvents` (one line — items already match the event shape incl. company FK). **Live E2E verified**: **36 events (28 EDGAR 8-K + 8 headline signals)** → outbox → `imported 36, skipped 0` → `/api/events?type=leadership` = 32 + 7 merger; by-id returns full `leadershipData` (AAPL: Tim Cook → John Ternus, effective 2026-09-01, description = actual 8-K body); second run idempotent. **Two pre-existing bugs found+fixed en route**: (a) `/api/events?type=` never forwarded `params` to `queryAll` → *every* type filter returned 0 since Phase 2; (b) `PoliteHttp.cache_dir` defaulted to `None` → all `cache=True` calls silently no-oped (now defaults to `config.RAW_CACHE_DIR`; TTLs already match cadences — RSS 900s = 15-min news). 130 tests, ruff + typecheck clean.
 - [x] **Phase 6 — scheduler + docs** ✅ (2026-10-27): `pulseiq_scrape/scheduler.py` — APScheduler `BackgroundScheduler` (`APScheduler>=3.10,<4` + `tzdata` pinned in requirements for Windows `ZoneInfo`), one `IntervalTrigger` per registered job (cadence + tz from `config.CADENCE`/`TIMEZONE=Asia/Karachi`, `max_instances=1`, `coalesce=True`, `misfire_grace_time` = one full cadence — late beats skipped), **staggered startup** (`next_run_time = now + index×10s` → data within a minute, no host burst), every run goes through `runner.run_job` → `job_runs` exactly like `run.py run`; `_health_check` every 5 min logs warnings for never-ran / last-run-failed / stale (>2× cadence, same rule as `run.py status`); outcomes to the rotating file log (now actually wired — `setup_logging()` was never called before; `apscheduler` logger kept at WARNING); Ctrl+C → `shutdown(wait=True)`, second Ctrl+C → forced. `cli._cmd_schedule` invokes it (honest exit-2 stub retired). **Live E2E verified**: `python run.py schedule` → 4 jobs listed with first-run offsets → `logs/scraper.log` shows staggered fires (events t+0, leadership t+10, news t+20, prices t+30) all `done`, **`sync_news` re-fired at t+15min** (interval cadence live), importer auto-ingested all four envelopes (`events 9 / leadership 36 / news 153 / prices 358`), `run.py status` = all ok + outbox empty. 137 tests, ruff + typecheck clean.
 
-### Phase 12: FinBERT Sentiment Model — 🟡 IMPLEMENTED (2026-11-02; commit/push pending)
+### Phase 12: FinBERT Sentiment Model — ✅ COMPLETE (2026-11-02; shipped in `46e31f3`)
 
-> `score_sentiment` runs **FinBERT** (`ProsusAI/finbert`, local CPU, no API key) over fresh pipeline headlines, publishes per-headline scores through the outbox, and `computeSentiment` consumes them with keyword fallback. Implementation, validation gates, and the live model → outbox → backend import flow are verified. The six-job scheduler expectation is now met: weekly `sync_profiles` is registered and wired through the SEC metadata outbox importer. The full architecture, score design, execution checklist, and honesty rules are in the §6 entries dated 2026-11-02. Commit/push remains pending.
+> `score_sentiment` runs **FinBERT** (`ProsusAI/finbert`, local CPU, no API key) over fresh pipeline headlines, publishes per-headline scores through the outbox, and `computeSentiment` consumes them with keyword fallback. Implementation, validation gates, and the live model → outbox → backend import flow are verified. The six-job scheduler expectation is now met: weekly `sync_profiles` is registered and wired through the SEC metadata outbox importer. The full architecture, score design, execution checklist, and honesty rules are in the §6 entries dated 2026-11-02. **Shipped:** committed and pushed to `alishankhan126/PulseIQ` `main` as `46e31f3` ("Implement FinBERT sentiment and SEC profile sync", 2026-11-02 23:31 +0500); working tree clean, `main` == `origin/main` (re-verified 2026-11-21).
 
 ---
 
@@ -1810,7 +1810,7 @@ score_sentiment (15m, NEW job)
     - Backend: unit tests for `toneFromHeadlines` (all-model / all-keyword / mixed / clamp), `mergeHeadlines` dedupe + ordering, pipeline model consumption and null-score fallback, dynamic `source` in a route test (FinBERT headlines → new string; unscored headlines keep the old string). Total 9 suites / 76 tests pass.
 12. [x] **Gates** — Python `ruff check .` + `pytest -q`: pass (156 tests); backend `npm run build`, `npm run typecheck`, and `npm test -- --runInBand`: pass (10 suites / 78 tests); client `npx tsc --noEmit`, `npx eslint .`, and full Jest: pass (0 lint errors, 108 warnings; 15 suites / 115 tests).
 13. [x] **Live E2E smoke (service pipeline only; not mobile E2E)** — the actual local FinBERT model scored a fresh tagged headline, wrote `outbox/news_sentiment.json`, and the backend importer logged `imported 1, skipped 0`; persisted label, score, confidence, model, and timestamp were verified. The live weekly SEC profile job fetched 12 profiles (1 universe ticker is not SEC-registered; 0 fetch failures); the running local backend imported the envelope, and `/api/events` returned company CIK/SIC/exchange metadata. `run.py list` shows all six jobs. No periodic scheduler cadence was awaited. Device/emulator E2E remains intentionally unrun per user request.
-14. [~] **Docs + ship** — Python README and this plan/log/footer updated. Commit and push remain pending; do not mark the phase fully complete until the final validation gates pass and the changes are explicitly shipped.
+14. [x] **Docs + ship** — Python README and this plan/log/footer updated. **Shipped 2026-11-02** as commit `46e31f3` on `alishankhan126/PulseIQ` `main` (30 files, +1603/−83: Python FinBERT + profile jobs, backend importer/sentiment integration, client copy/type mirror, tests, README, this Agent.md). Re-verified 2026-11-21: `main` == `origin/main`, working tree clean.
 
 **Honesty rules (P0 #1 principle — non-negotiable):**
 - Model fails to load → job errors loudly; keyword tone keeps serving; API `source` stays `live-news-and-price-composite` until real model scores exist.
@@ -1839,7 +1839,7 @@ score_sentiment (15m, NEW job)
 - Client: typecheck clean; ESLint **0 errors / 108 warnings**; full Jest **15 suites / 115 tests passed**. Fixed teardown diagnostics by tracking and unmounting `react-test-renderer` roots after each test.
 - Live E2E: real FinBERT CPU inference produced a positive score/confidence; Python outbox payload imported into the backend DB with `imported 1, skipped 0`. Temporary smoke rows were removed after verification.
 
-**Remaining before final ship (as of this session):** the plan expected six registered jobs, but only five were registered because `sync_profiles` had a configured cadence without a job module. This gap was resolved in the 2026-11-02 follow-up below; commit and push remain pending.
+**Remaining before final ship (as of this session):** the plan expected six registered jobs, but only five were registered because `sync_profiles` had a configured cadence without a job module. This gap was resolved in the 2026-11-02 follow-up below; commit and push were completed the same day as `46e31f3` (see Phase 12 checklist step 14).
 
 ---
 
@@ -1882,7 +1882,22 @@ score_sentiment (15m, NEW job)
 - `git diff --check` passes. `android/gradlew.bat assembleDebug` passed; the debug APK was produced at `android/app/build/outputs/apk/debug/app-debug.apk` (222,151,673 bytes).
 - Device/emulator E2E was not run by request. An iOS build was not run because this validation environment is Windows.
 
-**Remaining:** No cloud/store release; changes remain uncommitted and unpushed as requested. Device/emulator E2E remains intentionally excluded, and iOS build validation requires macOS.
+**Remaining:** No cloud/store release; device/emulator E2E remains intentionally excluded, and iOS build validation requires macOS. (Update 2026-11-21: the "uncommitted and unpushed as requested" hold was later released — Phase 12 + profile sync shipped as `46e31f3` on 2026-11-02.)
+
+---
+
+### Session — 2026-11-21 (Agent.md Sync: Phase 12 Ship Status)
+
+**Context:** Status review of `Agent.md` against the live git state. Phase 12 checklist step 14 and the Phase 12 header still said "commit/push pending" even though the work had already been shipped.
+
+**Work done:**
+- Verified `git remote -v` → single monolith remote `https://github.com/alishankhan126/PulseIQ.git` (not the frozen friend archive `ihaseebullah/PulseIQ-Client`, not `iamalishan/pulse-iq`).
+- Verified `main` == `origin/main` at `46e31f3` ("Implement FinBERT sentiment and SEC profile sync", 2026-11-02 23:31 +0500, 30 files +1603/−83); working tree clean; nothing to commit.
+- Updated this file: Phase 12 header → ✅ COMPLETE + ship SHA; checklist step 14 → [x] with commit details; 2026-11-02 session "remaining" notes corrected; 2026-11-02 readiness "uncommitted as requested" note annotated; footer last-updated line refreshed.
+
+**Validation:** doc-only change; no code gates required. Git state re-checked before the edit (clean, synced).
+
+**Next actions:** none outstanding for Phase 12. Remaining §7 items are accepted-as-is stubs (analytics/sentry/codePush, reference-only `render.yaml`) and optional polish (lint warning burn-down, incremental i18n, archive the old client mirror).
 
 ---
 
@@ -2184,4 +2199,4 @@ npm test            # Backend Jest suite (isolated temp DB/cache per file)
 
 ---
 
-*Document generated on 2026-07-17. Last updated 2026-11-02 — local FYP readiness work: Phase 12 FinBERT and weekly SEC profile sync implemented; Python, backend, and client automated tests pass; backend production build and Android debug APK build pass. Cloud deployment, store release, Sentry, and CodePush are intentionally outside the confirmed local-only scope. Device/emulator E2E is intentionally not run per user request; iOS build validation requires macOS. See the latest §6 entry for exact gates and remaining prerequisites.*
+*Document generated on 2026-07-17. Last updated 2026-11-21 — Phase 12 FinBERT + weekly SEC profile sync confirmed shipped as `46e31f3` on `alishankhan126/PulseIQ` `main` (was still marked "pending" in this file; git state re-verified clean and synced). Prior 2026-11-02 readiness: Python/backend/client automated tests pass; backend production build and Android debug APK build pass. Cloud deployment, store release, Sentry, and CodePush are intentionally outside the confirmed local-only scope. Device/emulator E2E is intentionally not run per user request; iOS build validation requires macOS. See the latest §6 entry for exact gates and remaining prerequisites.*
