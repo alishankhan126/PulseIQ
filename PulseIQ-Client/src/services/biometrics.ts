@@ -20,9 +20,14 @@ export const isBiometricAvailable = async (): Promise<boolean> => {
 /** Shows the OS biometric prompt; resolves true only when the user authenticates. */
 export const promptBiometric = async (promptMessage: string): Promise<boolean> => {
   try {
-    const { success } = await biometrics.simplePrompt({ promptMessage });
-    return Boolean(success);
-  } catch {
+    // TEMP DEBUG
+    console.log('[biometrics] simplePrompt start', promptMessage);
+    const result = await biometrics.simplePrompt({ promptMessage });
+    console.log('[biometrics] simplePrompt result', JSON.stringify(result));
+    return Boolean(result?.success);
+  } catch (e) {
+    // TEMP DEBUG
+    console.log('[biometrics] simplePrompt error', String(e));
     return false;
   }
 };
